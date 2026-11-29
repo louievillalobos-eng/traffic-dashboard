@@ -18,18 +18,34 @@
 #routes{scroll-margin-top:12px}
 @media(max-width:550px){.route-results .actions>*{flex:1}.route-results button{padding-inline:8px}}
 .panel,.stack,.route-results{grid-template-columns:minmax(0,1fr)} .camera img,.camera video{min-width:0} @media(max-width:850px){main{grid-template-columns:minmax(0,1fr)}}
+header{padding-block:12px}header h1{font-size:clamp(1.32rem,4vw,2rem);letter-spacing:-.045em}
+#routes{padding:clamp(12px,2vw,22px);background:linear-gradient(155deg,#172938,#121e2b 48%);border-color:#3a5367}
+#route-heading{font-size:clamp(1.15rem,4.5vw,1.6rem)}
+.route-tabs{max-width:none}
+.route-tabs button{min-height:76px;display:grid;align-content:center;gap:2px;text-align:left;padding-inline:14px}
+.route-tabs strong{font-size:clamp(1.55rem,5vw,2.2rem);line-height:1;letter-spacing:-.055em}
+.route-tabs span{font-size:.79rem;font-weight:600}
+.route-tabs button[aria-pressed=false] span{color:var(--muted)}
+.watch-first{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:10px 12px;background:#0c1824;border:1px solid var(--line);border-radius:9px}
+.watch-first h3{font-size:1rem}
+.watch-first p{font-size:.86rem;overflow-wrap:anywhere}
+@media(max-width:550px){header{gap:5px}header nav{font-size:.82rem;gap:12px}.watch-first button{width:100%}}
 </style>
 <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1.6.13/dist/hls.min.js"></script>
 </head>
 <body>
-<header><div><h1>Traffic Command Center</h1><p>U.S. traffic, road incidents and highway cameras</p></div>
-<nav aria-label="Dashboard sections"><a href="#incidents-panel">Incidents</a><a href="#map-panel">Traffic map</a><a href="#camera-panel">Cameras</a></nav></header>
+<header><div><h1>Traffic Command Center</h1></div>
+<nav aria-label="Dashboard sections"><a href="#routes">I-95 / I-70</a><a href="#incidents-panel">Incidents</a><a href="#map-panel">Traffic map</a><a href="#camera-panel">Cameras</a></nav></header>
 <main>
 <section class="panel wide" id="routes" aria-labelledby="route-heading">
-<h2 id="route-heading">Interstate watch</h2>
+<h2 id="route-heading">Choose your highway</h2>
 <div class="route-tabs" role="group" aria-label="Choose an interstate">
-<button type="button" data-route="95" aria-pressed="true">I-95</button>
-<button type="button" data-route="70" aria-pressed="false">I-70</button>
+<button type="button" data-route="95" aria-pressed="true"><strong>I-95</strong><span>East Coast</span></button>
+<button type="button" data-route="70" aria-pressed="false"><strong>I-70</strong><span>Utah to Maryland</span></button>
+</div>
+<div class="watch-first">
+<div><h3>Watch a camera</h3><p id="featured-camera-note"></p></div>
+<button type="button" class="primary" id="featured-camera"></button>
 </div>
 <div class="row between"><h2 id="route-results-heading">Worst traffic now</h2><button type="button" id="route-refresh">Refresh route</button></div>
 <p id="route-status" class="route-status" role="status">Checking I-95...</p>
@@ -53,7 +69,7 @@
 <small>Zoom in to see slowdowns and tap report icons for details.</small>
 </section>
 <section class="panel" id="camera-panel" aria-labelledby="camera-heading">
-<div class="row between"><h2 id="camera-heading">Highway cameras</h2><a id="camera-source" target="_blank" rel="noopener">Open camera network &nearr;</a></div>
+<div class="row between"><h2 id="camera-heading">Highway cameras</h2><a href="#routes">Back to I-95 / I-70</a></div><div class="row between"><p id="camera-area"></p><a id="camera-source" target="_blank" rel="noopener">Open camera network &nearr;</a></div>
 <label for="camera-list">Nearby cameras</label><select id="camera-list"></select>
 <div class="camera" id="viewer"><p>Choose a camera to watch here.</p></div>
 <p id="camera-status" aria-live="polite"></p>
@@ -143,6 +159,7 @@ function updateMap(lat,lon,label) {
   byId('map').src = 'https://embed.waze.com/iframe?' + query;
   byId('external-map').href = 'https://www.waze.com/live-map?' + query;
   byId('map-location').textContent = label;
+  byId('camera-area').textContent = label;
 }
 function selectCorridor(index) {
   active = index;
@@ -421,6 +438,7 @@ function openRouteLocation(lat,lon,state,label,network,watch) {
   byId(watch?'camera-panel':'map-panel').scrollIntoView();
 }
 function renderRouteReports(reports) {
+  updateFeaturedCamera(reports);
   const results=byId('route-results');
   results.replaceChildren();
   if (!reports.length) {
@@ -486,8 +504,27 @@ async function refreshRoute() {
   status.textContent=(available.length<batches.length?'Partial coverage. ':'')+'Checked '+time(routeChecked)+'.';
   renderRouteReports(reports);
 }
+function updateFeaturedCamera(reports=[]) {
+  const route=selectedRoute;
+  const slowdown=reports.find(report=>!isClosure(report) && locationOf(report) &&
+    (reportedDelay(report) || routeScore(report)===1));
+  const button=byId('featured-camera');
+  const note=byId('featured-camera-note');
+  if (slowdown) {
+    const delay=reportedDelay(slowdown);
+    note.textContent=(delay ? delay+' min reported delay | ' : 'Reported slowdown | ')+(slowdown.title || 'I-'+route);
+    button.textContent='Find a camera';
+    button.onclick=()=>openRouteLocation(...locationOf(slowdown),slowdown.jurisdiction,slowdown.title || 'I-'+route,'',true);
+    return;
+  }
+  const [label,state,lat,lon,zone,network]=route===95 ? routeSpots[95][1] : routeSpots[70][0];
+  note.textContent='I-'+route+' near '+label+' | Camera shortcut';
+  button.textContent='Open nearby cameras';
+  button.onclick=()=>openRouteLocation(lat,lon,state,'I-'+route+' | '+label,network,true);
+}
 function selectRoute(route) {
   selectedRoute=route;
+  updateFeaturedCamera();
   document.querySelectorAll('[data-route]').forEach(button=>button.setAttribute('aria-pressed',Number(button.dataset.route)===route));
   const shortcuts=byId('route-spots');
   shortcuts.replaceChildren();
