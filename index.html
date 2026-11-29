@@ -1,264 +1,343 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>Traffic Command Center</title>
-
-<link
-  rel="stylesheet"
-  href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-/>
-
 <style>
-body{
-    margin:0;
-    font-family:Arial,Helvetica,sans-serif;
-    background:#111827;
-    color:white;
-}
-
-header{
-    background:#1f2937;
-    border-bottom:3px solid #2563eb;
-    padding:15px;
-    text-align:center;
-}
-
-.layout{
-    display:grid;
-    grid-template-columns:300px 1fr;
-    height:calc(100vh - 90px);
-}
-
-@media (max-width: 768px){
-
-    .layout{
-        grid-template-columns:1fr;
-        grid-template-rows:65vh auto;
-    }
-
-    .sidebar{
-        order:2;
-    }
-
-    #map{
-        order:1;
-        min-height:65vh;
-    }
-
-}
-
-.sidebar{
-    background:#1f2937;
-    overflow-y:auto;
-    padding:15px;
-}
-
-@media (max-width:768px){
-
-    .sidebar{
-        max-height:none;
-    }
-
-}
-
-#map{
-    width:100%;
-    height:100%;
-}
-
-.section{
-    margin-bottom:25px;
-}
-
-.section h3{
-    margin-top:0;
-    color:#60a5fa;
-}
-
-.hotspot{
-    background:#374151;
-    border-radius:8px;
-    padding:10px;
-    margin-bottom:8px;
-}
-
-.button{
-    display:block;
-    background:#2563eb;
-    color:white;
-    text-decoration:none;
-    padding:14px;
-    border-radius:8px;
-    text-align:center;
-    margin-bottom:8px;
-    font-size:18px;
-}
-
-.button:hover{
-    background:#1d4ed8;
-}
-
-.leaflet-popup-content{
-    color:black;
-}
+:root{font:16px system-ui,sans-serif;background:#0b111a;color:#edf5ff;--panel:#121e2b;--line:#2b3b4c;--muted:#a4b7cb;--accent:#64e3bf}
+*{box-sizing:border-box}body{margin:0}header,main,footer{width:min(1420px,100%);margin:auto;padding:20px clamp(14px,4vw,44px)}header{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;border-bottom:1px solid var(--line)}h1,h2,h3,p{margin:0}h1{font-size:clamp(1.5rem,4vw,2.7rem);letter-spacing:-.055em}h2{font-size:1.2rem}p,small{color:var(--muted);line-height:1.5}small{display:block}a{color:var(--accent)}nav,.row,form{display:flex;flex-wrap:wrap;align-items:center;gap:8px}button,select,input,.action{font:inherit;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:#182838;color:inherit}button,.action{cursor:pointer}button[aria-pressed=true],.primary{background:var(--accent);color:#08261f;font-weight:700}button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #ffcc76;outline-offset:2px}button:disabled{opacity:.65;cursor:wait}main{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:16px;align-items:start}.panel{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;display:grid;gap:12px}.wide{grid-column:1/-1}.stack{display:grid;gap:16px;min-width:0}.between{justify-content:space-between}.map{width:100%;height:clamp(340px,58vh,620px);border:0;border-radius:9px;background:#172837}.cards{display:grid;gap:8px;max-height:570px;overflow:auto}.card{border:1px solid var(--line);border-radius:9px;background:#0c1621;padding:12px;display:grid;gap:8px;overflow-wrap:anywhere}.severity{color:#ffcc76;font-size:.78rem;font-weight:750;text-transform:uppercase}.critical{color:#ffa29a}.camera{aspect-ratio:16/9;background:#080e15;border-radius:9px;display:grid;place-items:center;overflow:hidden}.camera video,.camera img{width:100%;height:100%;max-height:460px;object-fit:contain}.camera p{padding:14px;text-align:center}footer{font-size:.87rem;color:var(--muted)}[hidden]{display:none!important}select{max-width:100%}input{min-width:0;flex:1}.jump{padding:12px 0}#camera-panel,#map-panel,#incidents-panel{scroll-margin-top:12px}
+@media(max-width:850px){main{grid-template-columns:1fr}.wide{grid-column:auto}.cards{max-height:500px}.map{height:390px}}
 </style>
+<script defer src="https://cdn.jsdelivr.net/npm/hls.js@1.6.13/dist/hls.min.js"></script>
 </head>
-
 <body>
-
-<header>
-    <h1>🚦 National Traffic Command Center</h1>
-    <div>Live Traffic Monitoring Dashboard</div>
-</header>
-
-<div class="layout">
-
-    <div class="sidebar">
-
-        <div class="section">
-            <h3>🔥 Top Traffic Hotspots</h3>
-
-            <div class="hotspot">Atlanta I‑75 / I‑85</div>
-            <div class="hotspot">Washington Beltway</div>
-            <div class="hotspot">I‑95 Northeast Corridor</div>
-            <div class="hotspot">Chicago I‑90</div>
-            <div class="hotspot">Orlando I‑4</div>
-            <div class="hotspot">Los Angeles I‑405</div>
-        </div>
-
-        <div class="section">
-            <h3>📷 Camera Networks</h3>
-
-            <a class="button"
-               target="_blank"
-               href="https://www.511virginia.org">
-               Virginia 511
-            </a>
-
-            <a class="button"
-               target="_blank"
-               href="https://511ga.org">
-               Georgia 511
-            </a>
-
-            <a class="button"
-               target="_blank"
-               href="https://fl511.com">
-               Florida 511
-            </a>
-
-            <a class="button"
-               target="_blank"
-               href="https://511ny.org">
-               New York 511
-            </a>
-
-            <a class="button"
-               target="_blank"
-               href="https://quickmap.dot.ca.gov">
-               California QuickMap
-            </a>
-        </div>
-
-        <div class="section">
-            <h3>🦃 Holiday Watch</h3>
-
-            <div class="hotspot">
-                Thanksgiving Travel
-            </div>
-
-            <div class="hotspot">
-                Christmas Travel
-            </div>
-
-            <div class="hotspot">
-                Memorial Day Weekend
-            </div>
-
-            <div class="hotspot">
-                Labor Day Weekend
-            </div>
-        </div>
-
-    </div>
-
-    <div id="map"></div>
-
+<header><div><h1>Traffic Command Center</h1><p>U.S. traffic, road incidents and highway cameras</p></div>
+<nav aria-label="Dashboard sections"><a href="#incidents-panel">Incidents</a><a href="#map-panel">Traffic map</a><a href="#camera-panel">Cameras</a></nav></header>
+<main>
+<section class="panel wide" aria-labelledby="corridor-heading">
+<div><h2 id="corridor-heading">Corridor watchlist</h2><p>Pick a corridor to explore current conditions.</p></div>
+<div class="row" id="corridors"></div>
+</section>
+<div class="stack">
+<section class="panel" id="map-panel" aria-labelledby="map-heading">
+<div class="row between"><h2 id="map-heading">Live traffic map</h2><a id="external-map" target="_blank" rel="noopener">Open Waze &nearr;</a></div>
+<p id="map-location"></p><iframe class="map" id="map" title="Waze live traffic map" allowfullscreen></iframe>
+<small>Zoom in to see slowdowns and tap report icons for details.</small>
+</section>
+<section class="panel" id="camera-panel" aria-labelledby="camera-heading">
+<div class="row between"><h2 id="camera-heading">Highway cameras</h2><a id="camera-source" target="_blank" rel="noopener">Open camera network &nearr;</a></div>
+<label for="camera-list">Nearby cameras</label><select id="camera-list"></select>
+<div class="camera" id="viewer"><p>Choose a camera to watch here.</p></div>
+<p id="camera-status" aria-live="polite"></p>
+<div class="row" id="camera-controls"></div>
+</section>
 </div>
-
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-
+<section class="panel" id="incidents-panel" aria-labelledby="incidents-heading">
+<div class="row between"><h2 id="incidents-heading">Traffic incidents</h2><button id="refresh">Refresh</button></div>
+<p id="feed-status" role="status">Connecting to Road511.</p>
+<div class="row">
+<select id="scope" aria-label="Incident area"><option value="us">Across the U.S.</option><option value="local">Selected corridor area</option></select>
+<select id="severity" aria-label="Incident severity"><option value="major">Major &amp; critical</option><option value="all">All reports</option></select>
+</div>
+<input id="search" type="search" aria-label="Filter incident reports" placeholder="Filter by road, state or incident">
+<div class="cards" id="reports"></div>
+<small>Source: <a href="https://map.road511.com/" target="_blank" rel="noopener">Road511 public feed</a>. Coverage is limited and may miss congestion without an incident report.</small>
+</section>
+<section class="panel wide"><h2>More traffic camera networks</h2><div class="row" id="networks"></div></section>
+</main>
+<footer>Camera availability and update speed depend on the agency. Provider timestamps may be older than the last dashboard check.</footer>
 <script>
-
-const map = L.map('map').setView([39.8283, -98.5795], 4);
-
-L.tileLayer(
-    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    {
-        attribution: '&copy; OpenStreetMap Contributors'
-    }
-).addTo(map);
-
-const locations = [
-
-    {
-        name:"Atlanta",
-        lat:33.7490,
-        lng:-84.3880,
-        desc:"Major I‑75 / I‑85 traffic hub"
-    },
-
-    {
-        name:"Washington DC",
-        lat:38.9072,
-        lng:-77.0369,
-        desc:"Heavy Beltway traffic"
-    },
-
-    {
-        name:"New York City",
-        lat:40.7128,
-        lng:-74.0060,
-        desc:"I‑95 Northeast Corridor"
-    },
-
-    {
-        name:"Chicago",
-        lat:41.8781,
-        lng:-87.6298,
-        desc:"Major Midwest traffic center"
-    },
-
-    {
-        name:"Orlando",
-        lat:28.5383,
-        lng:-81.3792,
-        desc:"I‑4 congestion hotspot"
-    },
-
-    {
-        name:"Los Angeles",
-        lat:34.0522,
-        lng:-118.2437,
-        desc:"I‑405 traffic hotspot"
-    }
+const byId = id => document.getElementById(id);
+const api = 'https://api.road511.com/api/v1/map';
+const corridors = [
+  ['DC Beltway','I-495',38.831,-77.229,'VA','https://www.511virginia.org/'],
+  ['New York','I-95',40.846,-73.923,'NY','https://511ny.org/'],
+  ['Atlanta','I-75 / I-85',33.776,-84.389,'GA','https://511ga.org/'],
+  ['Orlando','I-4',28.535,-81.388,'FL','https://fl511.com/'],
+  ['Chicago','I-90 / I-94',41.870,-87.644,'IL','https://www.travelmidwest.com/'],
+  ['Dallas','I-35E',32.779,-96.819,'TX','https://drivetexas.org/'],
+  ['Denver','I-70',39.783,-104.989,'CO','https://www.cotrip.org/'],
+  ['Los Angeles','I-5 / I-405',34.027,-118.291,'CA','https://quickmap.dot.ca.gov/'],
+  ['San Francisco','I-80',37.789,-122.385,'CA','https://511.org/'],
+  ['Seattle','I-5 / I-90',47.590,-122.320,'WA','https://wsdot.com/travel/real-time/cameras/']
 ];
-
-locations.forEach(location => {
-
-    L.marker([location.lat, location.lng])
-      .addTo(map)
-      .bindPopup(
-        "<b>" + location.name + "</b><br>" +
-        location.desc
-      );
-
+const laCameras = [
+  {name:'I-5 at Slauson Avenue',source:'Caltrans',image:'https://cwwp2.dot.ca.gov/data/d7/cctv/image/i52slausonave/i52slausonave.jpg',video:'https://wzmedia.dot.ca.gov/D7/CCTV-2.stream/playlist.m3u8'},
+  {name:'I-110 at Avenue 26',source:'Caltrans',image:'https://cwwp2.dot.ca.gov/data/d7/cctv/image/i110196avenue26offramp/i110196avenue26offramp.jpg',video:'https://wzmedia.dot.ca.gov/D7/CCTV-196.stream/playlist.m3u8'}
+];
+const ranks = {critical:4,major:3,moderate:2,minor:1};
+let active = 0;
+let area;
+let incidents = [];
+let cameras = [];
+let incidentRequest;
+let cameraRequest;
+let cameraSelection = 0;
+let lastChecked;
+let player;
+let snapshotTimer;
+let cameraActive = false;
+function element(tag, text, className) {
+  const el = document.createElement(tag);
+  if (text) el.textContent = text;
+  if (className) el.className = className;
+  return el;
+}
+function link(label,url) {
+  const a = element('a',label,'action');
+  a.href = url;
+  a.target = '_blank';
+  a.rel = 'noopener';
+  return a;
+}
+function secureUrl(value) {
+  try { const url = new URL(value); return url.protocol === 'https:' ? url.href : ''; }
+  catch { return ''; }
+}
+function time(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+}
+async function readJson(url, controller) {
+  const timeout = setTimeout(() => controller.abort('timeout'), 12000);
+  try {
+    const response = await fetch(url, {signal:controller.signal});
+    if (!response.ok) throw Error('HTTP ' + response.status);
+    return await response.json();
+  } finally { clearTimeout(timeout); }
+}
+function bounds(lat,lon,radius) {
+  return [lon-radius,lat-radius,lon+radius,lat+radius].join(',');
+}
+function updateMap(lat,lon,label) {
+  const query = new URLSearchParams({zoom:'12',lat,lon});
+  byId('map').src = 'https://embed.waze.com/iframe?' + query;
+  byId('external-map').href = 'https://www.waze.com/live-map?' + query;
+  byId('map-location').textContent = label;
+}
+function selectCorridor(index) {
+  active = index;
+  const [city,road,lat,lon,state,network] = corridors[index];
+  area = {lat,lon,state,network};
+  [...byId('corridors').children].forEach((button,i) => button.setAttribute('aria-pressed',i===index));
+  updateMap(lat,lon,city + ' · ' + road);
+  loadCameras();
+  if (byId('scope').value === 'local') loadIncidents(true);
+}
+function locationOf(report) {
+  const geometry = report.geometry || report.location;
+  const coordinates = geometry?.coordinates;
+  const [lon,lat] = geometry?.type === 'Point' ? coordinates : [report.longitude ?? report.lon,report.latitude ?? report.lat];
+  return lat != null && lon != null && Number.isFinite(+lat) && Number.isFinite(+lon) && Math.abs(+lat)<=90 && Math.abs(+lon)<=180 ? [+lat,+lon] : null;
+}
+function renderReports() {
+  const needle = byId('search').value.trim().toLowerCase();
+  const severeOnly = byId('severity').value === 'major';
+  const matches = incidents.filter(report => (!severeOnly || ranks[report.severity]>=3) &&
+    [report.title,report.road_name,report.affected_roads,report.description,report.jurisdiction,report.type].join(' ').toLowerCase().includes(needle));
+  const cards = byId('reports');
+  cards.replaceChildren();
+  if (!matches.length) {
+    if (lastChecked) cards.append(element('p','No reports match these filters in the latest feed results.'));
+    return;
+  }
+  for (const report of matches) {
+    const card = element('article','','card');
+    const label = [report.severity, report.sub_type || report.type, report.jurisdiction].filter(Boolean).join(' · ').replaceAll('_',' ');
+    card.append(element('div',label,'severity '+(report.severity==='critical'?'critical':'')),
+      element('h3',report.title || report.road_name || 'Traffic report'));
+    if (report.description && report.description !== report.title) card.append(element('p',report.description));
+    const facts = [
+      report.road_name || report.affected_roads?.join(', '), report.direction,
+      report.lanes_affected && 'Lanes: '+report.lanes_affected,
+      report.delay_minutes != null && 'Reported delay: '+report.delay_minutes+' min',
+      time(report.last_updated) && 'Updated '+time(report.last_updated),
+      time(report.estimated_end_time || report.end_time) && 'Expected end '+time(report.estimated_end_time || report.end_time)
+    ].filter(Boolean);
+    if (facts.length) card.append(element('small',facts.join(' · ')));
+    const position = locationOf(report);
+    if (position) {
+      const button = element('button','Map & nearby cameras');
+      button.onclick = () => {
+        [...byId('corridors').children].forEach(button => button.setAttribute('aria-pressed','false'));
+        const fallback = corridors.find(item => item[4] === report.jurisdiction)?.[5] || 'https://map.road511.com/';
+        area = {lat:position[0],lon:position[1],state:report.jurisdiction,network:fallback};
+        active = -1;
+        updateMap(area.lat,area.lon,report.road_name || report.title || 'Incident location');
+        loadCameras();
+        if (byId('scope').value === 'local') loadIncidents(true);
+        byId('map-panel').scrollIntoView();
+      };
+      card.append(button);
+    }
+    cards.append(card);
+  }
+}
+async function loadIncidents(reset=false) {
+  incidentRequest?.abort();
+  const request = new AbortController();
+  incidentRequest = request;
+  if (reset) { incidents=[]; lastChecked=null; renderReports(); }
+  const params = new URLSearchParams({limit:'150',bbox:byId('scope').value==='local'
+    ? bounds(area.lat,area.lon,.35) : '-179,18,-65,72'});
+  byId('refresh').disabled = true;
+  byId('feed-status').textContent = 'Checking Road511.';
+  try {
+    const data = await readJson(api+'/events?'+params,request);
+    if (request!==incidentRequest) return;
+    if (!Array.isArray(data.data)) throw Error('Unexpected feed format');
+    incidents = data.data.filter(report=>report && typeof report==='object' && !/elevator|escalator|rail service|train service/i.test(report.title || '')).sort((a,b)=>
+      (ranks[b.severity]||0)-(ranks[a.severity]||0) || (Date.parse(b.last_updated)||0)-(Date.parse(a.last_updated)||0));
+    lastChecked = Date.now();
+    byId('feed-status').textContent = incidents.length+' reports received · Checked '+time(lastChecked);
+    renderReports();
+  } catch {
+    if (request!==incidentRequest) return;
+    byId('feed-status').textContent = lastChecked ? 'Refresh failed. Showing results checked '+time(lastChecked)+'.' :
+      'Incident feed unavailable. The Waze map and camera networks are still available.';
+  } finally { if (request===incidentRequest) byId('refresh').disabled=false; }
+}
+function setCameras(list) {
+  cameras = list;
+  const picker = byId('camera-list');
+  picker.replaceChildren(element('option',list.length?'Choose a camera':'No camera entries available'));
+  list.forEach((camera,index) => {
+    const option=element('option',camera.name);
+    option.value=String(index+1);
+    picker.append(option);
+  });
+  picker.disabled=!list.length;
+}
+async function loadCameras() {
+  cameraRequest?.abort();
+  const request = new AbortController();
+  cameraRequest = request;
+  stopCamera();
+  byId('camera-source').href = area.network;
+  setCameras(active===7 ? laCameras : []);
+  byId('camera-status').textContent = 'Checking nearby cameras.';
+  const params = new URLSearchParams({type:'cameras',bbox:bounds(area.lat,area.lon,.18),limit:'24'});
+  try {
+    const data=await readJson(api+'/features?'+params,request);
+    if (request!==cameraRequest) return;
+    if (!Array.isArray(data.data)) throw Error('Unexpected camera format');
+    const nearby = data.data
+      .filter(camera=>camera.id && camera.name && camera.feature_type==='cameras' && camera.is_active!==false)
+      .sort((a,b)=>distance(a)-distance(b));
+    if (!cameraActive) setCameras([...(active===7?laCameras:[]),...nearby.slice(0,16)]);
+    if (!cameraActive) byId('camera-status').textContent = cameras.length ? 'Select a camera to check available viewing options.' : 'Try the camera network for this area.';
+  } catch {
+    if (request===cameraRequest && !cameraActive) byId('camera-status').textContent = cameras.length ? 'Caltrans cameras available. Nearby camera catalog unavailable.' : 'Camera catalog unavailable. Try the camera network for this area.';
+  }
+}
+function distance(camera) {
+  const coords=locationOf(camera);
+  return coords ? Math.hypot(coords[0]-area.lat,(coords[1]-area.lon)*Math.cos(area.lat*Math.PI/180)) : Infinity;
+}
+function stopCamera() {
+  cameraSelection++;
+  cameraActive=false;
+  if (player) { player.destroy(); player=null; }
+  clearInterval(snapshotTimer);
+  byId('viewer').replaceChildren(element('p','Choose a camera to watch here.'));
+  byId('camera-controls').replaceChildren();
+}
+function showCamera(camera) {
+  const status=byId('camera-status');
+  const viewer=byId('viewer');
+  const controls=byId('camera-controls');
+  const showImage=()=>{
+    if (player) { player.destroy(); player=null; }
+    clearInterval(snapshotTimer);
+    if (!camera.image) {
+      viewer.replaceChildren(element('p','This camera can be checked on the provider network.'));
+      status.textContent='An in-page image is unavailable.';
+      return;
+    }
+    const image=element('img');
+    image.alt=camera.name+' traffic camera';
+    viewer.replaceChildren(image);
+    const refresh=()=>{
+      const url=new URL(camera.image);
+      url.searchParams.set('_',Date.now());
+      image.src=url.href;
+    };
+    image.onload=()=>{status.textContent=(camera.source||'Traffic agency')+' · Snapshot loaded '+time(Date.now());};
+    image.onerror=()=>{status.textContent='Snapshot failed to load. Use the camera network link or wait for a retry.';};
+    refresh();
+    snapshotTimer=setInterval(()=>{if(!document.hidden) refresh();},120000);
+  };
+  showImage();
+  if (camera.video) {
+    const play=element('button','Play live video','primary');
+    const still=element('button','Show snapshot');
+    play.onclick=()=>{
+      if (player) { player.destroy(); player=null; }
+      clearInterval(snapshotTimer);
+      const video=element('video');
+      video.controls=true;
+      video.playsInline=true;
+      video.muted=true;
+      viewer.replaceChildren(video);
+      status.textContent='Connecting to '+(camera.source||'traffic agency')+' live video.';
+      const playVideo=()=>video.play().catch(()=>{if(viewer.contains(video)) status.textContent='Tap the video play button to start.';});
+      video.onplaying=()=>{status.textContent=(camera.source||'Traffic agency')+' · Live video';};
+      video.onerror=showImage;
+      if (video.canPlayType('application/vnd.apple.mpegurl') || !camera.video.includes('.m3u8')) {
+        video.src=camera.video; playVideo();
+      } else if (window.Hls?.isSupported()) {
+        player=new Hls();
+        player.on(Hls.Events.ERROR,(_,error)=>{if(error.fatal) showImage();});
+        player.on(Hls.Events.MANIFEST_PARSED,playVideo);
+        player.loadSource(camera.video);
+        player.attachMedia(video);
+      } else showImage();
+    };
+    still.onclick=showImage;
+    controls.append(play,still);
+  }
+}
+byId('camera-list').onchange=async event=>{
+  stopCamera();
+  const camera=cameras[Number(event.target.value)-1];
+  if (!camera) return;
+  cameraActive=true;
+  const selection=cameraSelection;
+  if (camera.image || camera.video) { showCamera(camera); return; }
+  byId('camera-status').textContent='Checking '+camera.name+'.';
+  try {
+    const data=await readJson(api+'/features/'+encodeURIComponent(camera.id)+'/details',new AbortController());
+    if (selection!==cameraSelection) return;
+    const detail=data.data || data;
+    const fields={...detail,...detail.properties,...detail.details,...detail.metadata};
+    showCamera({...camera,
+      image:secureUrl(fields.image_url || fields.snapshot_url),
+      video:secureUrl(fields.stream_url || fields.video_url)
+    });
+  } catch {
+    if (selection===cameraSelection) showCamera(camera);
+  }
+};
+corridors.forEach(([city,road,,,state,url],index)=>{
+  const button=element('button',city+' · '+road);
+  button.onclick=()=>selectCorridor(index);
+  byId('corridors').append(button);
+  byId('networks').append(link(state+' · '+city+' ↗',url));
 });
-
+for (const [name,url] of [['Maryland CHART','https://chart.maryland.gov/'],['North Carolina DriveNC','https://drivenc.gov/'],['Pennsylvania 511','https://www.511pa.com/'],['New Jersey 511','https://511nj.org/'],['Arizona 511','https://www.az511.gov/'],['Nevada 511','https://www.nvroads.com/']]) {
+  byId('networks').append(link(name+' ↗',url));
+}
+byId('scope').onchange=()=>loadIncidents(true);
+byId('severity').onchange=renderReports;
+byId('search').oninput=renderReports;
+byId('refresh').onclick=()=>loadIncidents();
+selectCorridor(0);
+loadIncidents();
+setInterval(()=>{if(!document.hidden && !byId('refresh').disabled)loadIncidents();},120000);
 </script>
-
 </body>
 </html>
+
