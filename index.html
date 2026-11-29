@@ -47,6 +47,18 @@ header{padding-block:12px}header h1{font-size:clamp(1.32rem,4vw,2rem);letter-spa
 #airport-panel summary small{display:inline;margin-left:5px;color:#bdd3eb;font-weight:500}
 .airport-content{display:grid;gap:8px;padding:0 12px 12px;grid-template-columns:minmax(0,1fr)}
 .airport-content select{background:#203b5b;border-color:#6287b2}
+#airport-list{display:grid;gap:7px}
+.airport-row{background:#101e30;border:1px solid #36516e;border-radius:9px;min-width:0}
+#airport-panel .airport-summary{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;list-style:none;min-height:48px}
+.airport-summary::-webkit-details-marker{display:none}
+.airport-summary strong::before{content:"▸ "}
+.airport-row[open] .airport-summary strong::before{content:"▾ "}
+#airport-panel .airport-name{display:block;margin:0}
+.airport-badge{padding:5px 8px;border-radius:15px;font-size:.75rem;text-align:center;background:#24354a;color:#d5e5f5}
+.airport-badge[data-level="clear"]{background:#183931;color:#a8e9ce}
+.airport-badge[data-level="delay"]{background:#483a20;color:#ffdf9b}
+.airport-badge[data-level="major"]{background:#53282d;color:#ffc0c4}
+.airport-actions{display:grid;gap:8px;padding:0 12px 12px}
 </style>
 <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1.6.13/dist/hls.min.js"></script>
 </head>
@@ -64,10 +76,9 @@ header{padding-block:12px}header h1{font-size:clamp(1.32rem,4vw,2rem);letter-spa
 <details id="airport-panel">
 <summary>Airports <small>Road traffic and cameras</small></summary>
 <div class="airport-content">
-<label for="airport-picker">Choose an airport</label>
-<select id="airport-picker"></select>
-<p id="airport-roads"></p>
-<div class="row"><button id="airport-camera" class="primary" type="button">Open nearby cameras</button><button id="airport-map" type="button">See road traffic</button><a href="https://nasstatus.faa.gov/" target="_blank" rel="noopener">FAA flight delays</a></div>
+<div id="airport-list"></div>
+<small id="airport-status" role="status"></small>
+<a href="https://nasstatus.faa.gov/" target="_blank" rel="noopener">View FAA advisories</a>
 </div>
 </details>
 <div class="watch-first">
@@ -801,23 +812,88 @@ const airports=[
   ['DEN','Denver','CO',39.831,-104.735,'Peña Boulevard and E-470','https://www.cotrip.org/'],
   ['LAX','Los Angeles','CA',33.944,-118.370,'I-405, I-105 and Century Boulevard','https://quickmap.dot.ca.gov/']
 ];
-const airportPicker=byId('airport-picker');
-airports.forEach(([code,name],index)=>{
-  const option=element('option',code+' | '+name);
-  option.value=String(index);
-  airportPicker.append(option);
-});
-function openAirport(watch) {
-  const [code,name,state,lat,lon,roads,network]=airports[airportPicker.selectedIndex];
-  openRouteLocation(lat,lon,state,code+' | '+name+' approach roads',network,watch);
+const airportPanel=byId('airport-panel');
+const airportBadges=new Map();
+for (const [code,name,state,lat,lon,roads,network] of airports) {
+  const row=element('details','','airport-row');
+  row.setAttribute('name','airport');
+  const summary=element('summary','','airport-summary');
+  const label=element('span');
+  label.append(element('strong',code),element('small',name,'airport-name'));
+  const badge=element('span','Checking FAA…','airport-badge');
+  airportBadges.set(code,badge);
+  summary.append(label,badge);
+  const actions=element('div','','airport-actions');
+  const buttons=element('div','','row');
+  const map=element('button','See road traffic');
+  const camera=element('button','Open nearby cameras','primary');
+  const open=watch=>openRouteLocation(lat,lon,state,code+' | '+name+' approach roads',network,watch);
+  map.onclick=()=>open(false);
+  camera.onclick=()=>open(true);
+  buttons.append(map,camera);
+  actions.append(element('p',roads),buttons);
+  row.append(summary,actions);
+  byId('airport-list').append(row);
 }
-function updateAirportRoads() {
-  byId('airport-roads').textContent=airports[airportPicker.selectedIndex][5];
+function faaImpact(xml,code) {
+  let priority=0;
+  let minutes=0;
+  let hasDelay=false;
+  for (const airport of xml.querySelectorAll('ARPT')) {
+    if (airport.textContent.trim()!==code) continue;
+    const group=airport.closest('Delay_type');
+    const kind=group?.querySelector('Name')?.textContent || '';
+    if (/airport closures/i.test(kind)) priority=3;
+    else if (/ground stop/i.test(kind)) priority=Math.max(priority,2);
+    else if (/delay/i.test(kind)) {
+      hasDelay=true;
+      const event=airport.parentElement;
+      for (const field of event.querySelectorAll('Avg, Max, Min')) {
+        const match=field.textContent.trim().match(/^(?:(\d+)\s*hours?\s*)?(?:(\d+)\s*(?:minutes?|mins?))?$/i);
+        if (match) minutes=Math.max(minutes,Number(match[1]||0)*60+Number(match[2]||0));
+      }
+    }
+  }
+  if (priority===3) return ['Airport closed','major'];
+  if (priority===2) return ['Ground stop','major'];
+  if (minutes>=45) return ['Major delays · 45+ min','major'];
+  if (minutes>=30) return ['Delays · 30–44 min','delay'];
+  if (minutes>=15) return ['Delays · 15–29 min','delay'];
+  if (hasDelay) return ['Delays','delay'];
+  return ['No FAA advisory','clear'];
 }
-airportPicker.onchange=updateAirportRoads;
-byId('airport-camera').onclick=()=>openAirport(true);
-byId('airport-map').onclick=()=>openAirport(false);
-updateAirportRoads();
+let faaBusy=false;
+let faaChecked=0;
+async function refreshAirportStatus() {
+  if (faaBusy) return;
+  faaBusy=true;
+  const status=byId('airport-status');
+  try {
+    const response=await fetch('https://nasstatus.faa.gov/api/airport-status-information',{signal:AbortSignal.timeout(10000)});
+    if (!response.ok) throw Error('FAA feed unavailable');
+    const xml=new DOMParser().parseFromString(await response.text(),'application/xml');
+    if (xml.documentElement.nodeName!=='AIRPORT_STATUS_INFORMATION' || xml.querySelector('parsererror')) throw Error('Invalid FAA feed');
+    for (const [code,badge] of airportBadges) {
+      const [label,level]=faaImpact(xml,code);
+      badge.textContent=label;
+      badge.dataset.level=level;
+    }
+    faaChecked=Date.now();
+    status.textContent='FAA checked '+time(faaChecked);
+  } catch {
+    for (const badge of airportBadges.values()) {
+      badge.textContent='Status unavailable';
+      delete badge.dataset.level;
+    }
+    status.textContent='Check FAA advisories for flight impacts.';
+  } finally { faaBusy=false; }
+}
+airportPanel.ontoggle=()=>{
+  if (!airportPanel.open) {
+    for (const row of byId('airport-list').children) row.open=false;
+  } else if (Date.now()-faaChecked>=120000) refreshAirportStatus();
+};
+setInterval(()=>{if (airportPanel.open && !document.hidden) refreshAirportStatus();},120000);
 selectRoute(initialRoute);
 setInterval(()=>{if(!document.hidden && !byId('route-refresh').disabled)refreshRoute();},120000);
 </script>
