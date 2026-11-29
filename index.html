@@ -30,6 +30,10 @@ header{padding-block:12px}header h1{font-size:clamp(1.32rem,4vw,2rem);letter-spa
 .watch-first h3{font-size:1rem}
 .watch-first p{font-size:.86rem;overflow-wrap:anywhere}
 @media(max-width:550px){header{gap:5px}header nav{font-size:.82rem;gap:12px}.watch-first button{width:100%}}
+.camera-picker{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+.camera-picker>div{min-width:0;display:grid;gap:4px}.camera-picker select{width:100%;min-width:0;text-overflow:ellipsis}
+#next-camera{white-space:nowrap}#next-camera:disabled{cursor:default;background:#182838;color:var(--muted)}
+#camera-details:empty{display:none}#camera-details{overflow-wrap:anywhere}
 </style>
 <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1.6.13/dist/hls.min.js"></script>
 </head>
@@ -70,7 +74,8 @@ header{padding-block:12px}header h1{font-size:clamp(1.32rem,4vw,2rem);letter-spa
 </section>
 <section class="panel" id="camera-panel" aria-labelledby="camera-heading">
 <div class="row between"><h2 id="camera-heading">Highway cameras</h2><a href="#routes">Back to I-95 / I-70</a></div><div class="row between"><p id="camera-area"></p><a id="camera-source" target="_blank" rel="noopener">Open camera network &nearr;</a></div>
-<label for="camera-list">Nearby cameras</label><select id="camera-list"></select>
+<div class="camera-picker"><div><label for="camera-list">Nearby cameras</label><select id="camera-list"></select></div><button id="next-camera" class="primary" type="button" disabled>Next camera</button></div>
+<div id="camera-details" aria-live="polite"></div>
 <div class="camera" id="viewer"><p>Choose a camera to watch here.</p></div>
 <p id="camera-status" aria-live="polite"></p>
 <div class="row" id="camera-controls"></div>
@@ -253,6 +258,7 @@ function setCameras(list) {
     picker.append(option);
   });
   picker.disabled=!list.length;
+  byId('next-camera').disabled=list.length<2;
 }
 async function loadCameras(autoSelect=false) {
   cameraRequest?.abort();
@@ -287,6 +293,7 @@ function distance(camera) {
 }
 function stopCamera() {
   cameraSelection++;
+  byId('camera-details').replaceChildren();
   cameraActive=false;
   if (player) { player.destroy(); player=null; }
   clearInterval(snapshotTimer);
@@ -313,7 +320,7 @@ function showCamera(camera) {
       url.searchParams.set('_',Date.now());
       image.src=url.href;
     };
-    image.onload=()=>{status.textContent=(camera.source||'Traffic agency')+' · Snapshot loaded '+time(Date.now());};
+    image.onload=()=>{status.textContent=(camera.source||'Traffic agency')+' · Image loaded at '+time(Date.now());};
     image.onerror=()=>{status.textContent='Snapshot failed to load. Use the camera network link or wait for a retry.';};
     refresh();
     snapshotTimer=setInterval(()=>{if(!document.hidden) refresh();},120000);
@@ -348,11 +355,29 @@ function showCamera(camera) {
     controls.append(play,still);
   }
 }
+function showCameraDetails(camera,fields={}) {
+  const panel=byId('camera-details');
+  const name=fields.name || camera.name;
+  const facts=[fields.direction || fields.Direction || camera.direction,
+    fields.nearby_place || fields.city || fields.location_name || camera.city,
+    fields.exit_number ? 'Exit '+fields.exit_number : '',
+    cameras.length>1 ? 'Camera '+byId('camera-list').selectedIndex+' of '+cameras.length : '']
+    .filter(value=>typeof value==='string' && value.trim() && !name.toLowerCase().includes(value.toLowerCase()));
+  panel.replaceChildren(element('h3',name));
+  if (facts.length) panel.append(element('small',facts.join(' | ')));
+}
+byId('next-camera').onclick=()=>{
+  const picker=byId('camera-list');
+  if (cameras.length<2) return;
+  picker.selectedIndex=picker.selectedIndex % cameras.length + 1;
+  picker.dispatchEvent(new Event('change'));
+};
 byId('camera-list').onchange=async event=>{
   stopCamera();
   const camera=cameras[Number(event.target.value)-1];
   if (!camera) return;
   cameraActive=true;
+  showCameraDetails(camera);
   const selection=cameraSelection;
   if (camera.image || camera.video) { showCamera(camera); return; }
   byId('camera-status').textContent='Checking '+camera.name+'.';
@@ -361,6 +386,7 @@ byId('camera-list').onchange=async event=>{
     if (selection!==cameraSelection) return;
     const detail=data.data || data;
     const fields={...detail,...detail.properties,...detail.details,...detail.metadata};
+    showCameraDetails(camera,fields);
     showCamera({...camera,
       image:secureUrl(fields.image_url || fields.snapshot_url),
       video:secureUrl(fields.stream_url || fields.video_url)
@@ -452,7 +478,7 @@ function renderRouteReports(reports) {
     const card=element('article','','card');
     card.append(element('strong',label,'severity'),element('h3',report.title || 'I-'+selectedRoute+' traffic report'));
     const context=[report.jurisdiction,report.direction,report.lanes_affected,
-      time(report.last_updated) && 'Updated '+time(report.last_updated)].filter(Boolean);
+      time(report.last_updated) && 'Report updated '+time(report.last_updated)].filter(Boolean);
     if (context.length) card.append(element('small',context.join(' | ')));
     if (report.description && report.description!==report.title && !report.description.startsWith('Full event details available via')) card.append(element('p',report.description));
     const location=locationOf(report);
@@ -524,6 +550,7 @@ function updateFeaturedCamera(reports=[]) {
 }
 function selectRoute(route) {
   selectedRoute=route;
+  try { localStorage.setItem('traffic-dashboard.last-route',String(route)); } catch {}
   updateFeaturedCamera();
   document.querySelectorAll('[data-route]').forEach(button=>button.setAttribute('aria-pressed',Number(button.dataset.route)===route));
   const shortcuts=byId('route-spots');
@@ -547,7 +574,11 @@ function selectRoute(route) {
 }
 document.querySelectorAll('[data-route]').forEach(button=>button.onclick=()=>selectRoute(Number(button.dataset.route)));
 byId('route-refresh').onclick=refreshRoute;
-selectRoute(95);
+let initialRoute=95;
+try {
+  if (localStorage.getItem('traffic-dashboard.last-route')==='70') initialRoute=70;
+} catch {}
+selectRoute(initialRoute);
 setInterval(()=>{if(!document.hidden && !byId('route-refresh').disabled)refreshRoute();},120000);
 </script>
 </body>
