@@ -9,6 +9,14 @@
 :root{font:16px system-ui,sans-serif;background:#0b111a;color:#edf5ff;--panel:#121e2b;--line:#2b3b4c;--muted:#a4b7cb;--accent:#64e3bf}
 *{box-sizing:border-box}body{margin:0}header,main,footer{width:min(1420px,100%);margin:auto;padding:20px clamp(14px,4vw,44px)}header{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;border-bottom:1px solid var(--line)}h1,h2,h3,p{margin:0}h1{font-size:clamp(1.5rem,4vw,2.7rem);letter-spacing:-.055em}h2{font-size:1.2rem}p,small{color:var(--muted);line-height:1.5}small{display:block}a{color:var(--accent)}nav,.row,form{display:flex;flex-wrap:wrap;align-items:center;gap:8px}button,select,input,.action{font:inherit;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:#182838;color:inherit}button,.action{cursor:pointer}button[aria-pressed=true],.primary{background:var(--accent);color:#08261f;font-weight:700}button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #ffcc76;outline-offset:2px}button:disabled{opacity:.65;cursor:wait}main{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:16px;align-items:start}.panel{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;display:grid;gap:12px}.wide{grid-column:1/-1}.stack{display:grid;gap:16px;min-width:0}.between{justify-content:space-between}.map{width:100%;height:clamp(340px,58vh,620px);border:0;border-radius:9px;background:#172837}.cards{display:grid;gap:8px;max-height:570px;overflow:auto}.card{border:1px solid var(--line);border-radius:9px;background:#0c1621;padding:12px;display:grid;gap:8px;overflow-wrap:anywhere}.severity{color:#ffcc76;font-size:.78rem;font-weight:750;text-transform:uppercase}.critical{color:#ffa29a}.camera{aspect-ratio:16/9;background:#080e15;border-radius:9px;display:grid;place-items:center;overflow:hidden}.camera video,.camera img{width:100%;height:100%;max-height:460px;object-fit:contain}.camera p{padding:14px;text-align:center}footer{font-size:.87rem;color:var(--muted)}[hidden]{display:none!important}select{max-width:100%}input{min-width:0;flex:1}.jump{padding:12px 0}#camera-panel,#map-panel,#incidents-panel{scroll-margin-top:12px}
 @media(max-width:850px){main{grid-template-columns:1fr}.wide{grid-column:auto}.cards{max-height:500px}.map{height:390px}}
+.route-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;max-width:470px}
+.route-tabs button{min-height:50px;font-weight:750;font-size:1.1rem}
+.route-results{display:grid;gap:8px}
+.route-results .actions{align-items:stretch}
+.route-watch{border-top:1px solid var(--line);padding-top:12px;display:grid;gap:6px}
+.route-status{overflow-wrap:anywhere}
+#routes{scroll-margin-top:12px}
+@media(max-width:550px){.route-results .actions>*{flex:1}.route-results button{padding-inline:8px}}
 </style>
 <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1.6.13/dist/hls.min.js"></script>
 </head>
@@ -16,6 +24,23 @@
 <header><div><h1>Traffic Command Center</h1><p>U.S. traffic, road incidents and highway cameras</p></div>
 <nav aria-label="Dashboard sections"><a href="#incidents-panel">Incidents</a><a href="#map-panel">Traffic map</a><a href="#camera-panel">Cameras</a></nav></header>
 <main>
+<section class="panel wide" id="routes" aria-labelledby="route-heading">
+<h2 id="route-heading">Interstate watch</h2>
+<div class="route-tabs" role="group" aria-label="Choose an interstate">
+<button type="button" data-route="95" aria-pressed="true">I-95</button>
+<button type="button" data-route="70" aria-pressed="false">I-70</button>
+</div>
+<div class="row between"><h2 id="route-results-heading">Worst traffic now</h2><button type="button" id="route-refresh">Refresh route</button></div>
+<p id="route-status" class="route-status" role="status">Checking I-95...</p>
+<div class="route-results" id="route-results"></div>
+<small>Road511 public reports cover a limited sample. The Waze map shows traffic conditions around each location.</small>
+<div class="route-watch">
+<h2>Good times to check</h2>
+<p id="watch-window"></p>
+<small id="watch-note"></small>
+<div class="row" id="route-spots" aria-label="Corridor camera shortcuts"></div>
+</div>
+</section>
 <section class="panel wide" aria-labelledby="corridor-heading">
 <div><h2 id="corridor-heading">Corridor watchlist</h2><p>Pick a corridor to explore current conditions.</p></div>
 <div class="row" id="corridors"></div>
@@ -211,7 +236,7 @@ function setCameras(list) {
   });
   picker.disabled=!list.length;
 }
-async function loadCameras() {
+async function loadCameras(autoSelect=false) {
   cameraRequest?.abort();
   const request = new AbortController();
   cameraRequest = request;
@@ -229,6 +254,11 @@ async function loadCameras() {
       .sort((a,b)=>distance(a)-distance(b));
     if (!cameraActive) setCameras([...(active===7?laCameras:[]),...nearby.slice(0,16)]);
     if (!cameraActive) byId('camera-status').textContent = cameras.length ? 'Select a camera to check available viewing options.' : 'Try the camera network for this area.';
+    if (autoSelect && cameras.length && !cameraActive) {
+      const picker=byId('camera-list');
+      picker.selectedIndex=1;
+      picker.dispatchEvent(new Event('change'));
+    }
   } catch {
     if (request===cameraRequest && !cameraActive) byId('camera-status').textContent = cameras.length ? 'Caltrans cameras available. Nearby camera catalog unavailable.' : 'Camera catalog unavailable. Try the camera network for this area.';
   }
@@ -337,6 +367,150 @@ byId('refresh').onclick=()=>loadIncidents();
 selectCorridor(0);
 loadIncidents();
 setInterval(()=>{if(!document.hidden && !byId('refresh').disabled)loadIncidents();},120000);
+const routeGroups = {
+  95: ['FL,GA,SC','NC,VA,MD,DC','DE,PA,NJ,NY','CT,RI,MA,NH,ME'],
+  70: ['UT,CO','KS,MO','IL,IN,OH','WV,PA,MD']
+};
+const routeSpots = {
+  95: [
+    ['Miami','FL',25.82,-80.21,'ET','https://fl511.com/'],
+    ['Richmond','VA',37.58,-77.44,'ET','https://www.511virginia.org/'],
+    ['Baltimore','MD',39.25,-76.60,'ET','https://chart.maryland.gov/'],
+    ['New York','NY',40.846,-73.923,'ET','https://511ny.org/']
+  ],
+  70: [
+    ['Colorado mountains','CO',39.69,-105.70,'MT','https://www.cotrip.org/'],
+    ['Kansas City','MO',39.09,-94.55,'CT','https://www.kcscout.net/'],
+    ['St. Louis','MO',38.66,-90.23,'CT','https://traveler.modot.org/map/'],
+    ['Columbus','OH',39.95,-83.02,'ET','https://www.ohgo.com/']
+  ]
+};
+let selectedRoute = 95;
+let routeRequest;
+let routeChecked;
+const routeReports = new Map();
+
+function reportedDelay(report) {
+  const raw = report.delay_minutes ?? report.metadata?.delay_minutes;
+  return raw != null && raw !== '' && Number.isFinite(Number(raw)) && Number(raw)>0 ? Number(raw) : 0;
+}
+function isClosure(report) {
+  return /^(road_closure|closure|full_closure)$/i.test(report.type || '') ||
+    /(?:all lanes|road(?:way)?) (?:are )?(?:closed|blocked)/i.test([report.title,report.description,report.lanes_affected].join(' '));
+}
+function routeScore(report) {
+  if (reportedDelay(report)) return 3;
+  if (isClosure(report) || ranks[report.severity]>=3) return 2;
+  if (/(?:congestion|slow traffic|slowdown|traffic jam|backed up|backup)/i.test(
+    [report.type,report.sub_type,report.title,report.description].join(' ').replaceAll('_',' '))) return 1;
+  return 0;
+}
+function matchesRoute(report, number) {
+  const pattern = new RegExp('(?:^|[^a-z0-9])(?:i(?:nterstate)?[ -]?)'+number+'(?![a-z0-9-])','i');
+  return [report.road_name,...(Array.isArray(report.affected_roads)?report.affected_roads:[]),report.title]
+    .some(value=>pattern.test(value || ''));
+}
+function openRouteLocation(lat,lon,state,label,network,watch) {
+  area = {lat,lon,state,network:network || corridors.find(item=>item[4]===state)?.[5] || 'https://map.road511.com/'};
+  active = -1;
+  [...byId('corridors').children].forEach(button=>button.setAttribute('aria-pressed','false'));
+  updateMap(lat,lon,label);
+  loadCameras(watch);
+  if (byId('scope').value==='local') loadIncidents(true);
+  byId(watch?'camera-panel':'map-panel').scrollIntoView();
+}
+function renderRouteReports(reports) {
+  const results=byId('route-results');
+  results.replaceChildren();
+  if (!reports.length) {
+    results.append(element('p','No qualifying reports in this sample. Pick a camera area below to check the road yourself.'));
+    return;
+  }
+  reports.slice(0,3).forEach(report=>{
+    const delay=reportedDelay(report);
+    const label=delay ? 'Reported slowdown | '+delay+' min delay' : isClosure(report) ? 'Reported closure' :
+      ranks[report.severity]>=3 ? 'Major incident' : 'Reported slowdown';
+    const card=element('article','','card');
+    card.append(element('strong',label,'severity'),element('h3',report.title || 'I-'+selectedRoute+' traffic report'));
+    const context=[report.jurisdiction,report.direction,report.lanes_affected,
+      time(report.last_updated) && 'Updated '+time(report.last_updated)].filter(Boolean);
+    if (context.length) card.append(element('small',context.join(' | ')));
+    if (report.description && report.description!==report.title) card.append(element('p',report.description));
+    const location=locationOf(report);
+    if (location) {
+      const actions=element('div','','row actions');
+      const watch=element('button','Find nearby cameras','primary');
+      const mapButton=element('button','See traffic map');
+      const open=watchMode=>openRouteLocation(...location,report.jurisdiction,report.title || 'I-'+selectedRoute,'',watchMode);
+      watch.onclick=()=>open(true);
+      mapButton.onclick=()=>open(false);
+      actions.append(watch,mapButton);
+      card.append(actions);
+    }
+    results.append(card);
+  });
+}
+async function refreshRoute() {
+  routeRequest?.abort();
+  const request=new AbortController();
+  routeRequest=request;
+  const route=selectedRoute;
+  const status=byId('route-status');
+  status.textContent='Checking I-'+route+' reports...';
+  byId('route-refresh').disabled=true;
+  const batches=await Promise.allSettled(routeGroups[route].map(async jurisdiction=>{
+    const payload=await readJson(api+'/events?'+new URLSearchParams({jurisdiction,limit:'100'}),request);
+    if (!Array.isArray(payload.data)) throw Error('Unexpected route feed format');
+    return payload.data;
+  }));
+  if (request!==routeRequest) return;
+  byId('route-refresh').disabled=false;
+  routeChecked=Date.now();
+  const available=batches.filter(batch=>batch.status==='fulfilled');
+  if (!available.length) {
+    const cached=routeReports.get(route);
+    status.textContent=cached ? 'Refresh failed. Showing reports checked '+time(cached.checked)+'.' :
+      'Reports unavailable. Use the camera shortcuts below.';
+    return;
+  }
+  const unique=new Map();
+  for (const report of available.flatMap(batch=>batch.value)) {
+    if (report && matchesRoute(report,route) && routeScore(report)) {
+      unique.set(report.id || [report.jurisdiction,report.title,report.direction].join('|'),report);
+    }
+  }
+  const reports=[...unique.values()].sort((a,b)=>routeScore(b)-routeScore(a) || reportedDelay(b)-reportedDelay(a) ||
+    isClosure(b)-isClosure(a) || (ranks[b.severity]||0)-(ranks[a.severity]||0) || (Date.parse(b.last_updated)||0)-(Date.parse(a.last_updated)||0));
+  routeReports.set(route,{reports,checked:routeChecked});
+  status.textContent=(available.length<batches.length?'Partial coverage. ':'')+'Checked '+time(routeChecked)+'.';
+  renderRouteReports(reports);
+}
+function selectRoute(route) {
+  selectedRoute=route;
+  document.querySelectorAll('[data-route]').forEach(button=>button.setAttribute('aria-pressed',Number(button.dataset.route)===route));
+  const shortcuts=byId('route-spots');
+  shortcuts.replaceChildren();
+  for (const [label,state,lat,lon,zone,network] of routeSpots[route]) {
+    const button=element('button',label+' ('+zone+')');
+    button.onclick=()=>openRouteLocation(lat,lon,state,'I-'+route+' | '+label,network,true);
+    shortcuts.append(button);
+  }
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const holiday=today<='2026-11-29' ? 'Sun, Nov 29: noon to 8 p.m.' : today==='2026-11-30' ? 'Mon, Nov 30: 2 to 7 p.m.' : '';
+  byId('watch-window').textContent=holiday ? holiday+' in the road\'s local time.' :
+    'Start with weekday rush hour near cities: 7 to 9 a.m. or 4 to 7 p.m. local time.';
+  const note=byId('watch-note');
+  note.textContent=holiday?'National holiday estimate from ': 'General watch suggestion. Check the live map for each stretch.';
+  if (holiday) note.append(link('AAA / INRIX','https://newsroom.aaa.com/2026/11/aaa-thanksgiving-holiday-travel-forecast/'));
+  byId('route-results').replaceChildren();
+  const cached=routeReports.get(route);
+  if (cached) renderRouteReports(cached.reports);
+  refreshRoute();
+}
+document.querySelectorAll('[data-route]').forEach(button=>button.onclick=()=>selectRoute(Number(button.dataset.route)));
+byId('route-refresh').onclick=refreshRoute;
+selectRoute(95);
+setInterval(()=>{if(!document.hidden && !byId('route-refresh').disabled)refreshRoute();},120000);
 </script>
 </body>
 </html>
