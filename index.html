@@ -59,19 +59,25 @@ header{padding-block:12px}header h1{font-size:clamp(1.32rem,4vw,2rem);letter-spa
 .airport-badge[data-level="delay"]{background:#483a20;color:#ffdf9b}
 .airport-badge[data-level="major"]{background:#53282d;color:#ffc0c4}
 .airport-actions{display:grid;gap:8px;padding:0 12px 12px}
+.route-tabs{grid-template-columns:repeat(6,minmax(0,1fr))}
+.route-tabs button{grid-column:span 2;min-height:56px}
+.route-tabs button:nth-child(-n+2){grid-column:span 3;min-height:72px}
+@media(max-width:550px){.route-tabs button{padding-inline:9px}}
 </style>
 <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1.6.13/dist/hls.min.js"></script>
 </head>
 <body>
 <header><div><h1>Traffic Command Center</h1></div>
-<nav aria-label="Dashboard sections"><a href="#routes">I-95 / I-70</a><a href="#incidents-panel">Incidents</a><a href="#map-panel">Traffic map</a><a href="#camera-panel">Cameras</a></nav></header>
+<nav aria-label="Dashboard sections"><a href="#routes">Highways</a><a href="#incidents-panel">Incidents</a><a href="#map-panel">Traffic map</a><a href="#camera-panel">Cameras</a></nav></header>
 <main>
 <section class="panel wide" id="routes" aria-labelledby="route-heading">
 <h2 id="route-heading">Choose your highway</h2>
 <div class="route-tabs" role="group" aria-label="Choose an interstate">
 <button type="button" data-route="95" aria-pressed="true"><strong>I-95</strong><span>East Coast</span></button>
 <button type="button" data-route="70" aria-pressed="false"><strong>I-70</strong><span>Utah to Maryland</span></button>
-</div>
+<button type="button" data-route="81" aria-pressed="false"><strong>I-81</strong><span>TN to NY</span></button>
+<button type="button" data-route="26" aria-pressed="false"><strong>I-26</strong><span>TN to SC</span></button>
+<button type="button" data-route="75" aria-pressed="false"><strong>I-75</strong><span>FL to MI</span></button></div>
 <div class="row state-picker"><label for="state-report">By state</label><select id="state-report"><option value="">Choose a state</option></select></div>
 <details id="airport-panel">
 <summary>Airports <small>Road traffic and cameras</small></summary>
@@ -110,7 +116,7 @@ header{padding-block:12px}header h1{font-size:clamp(1.32rem,4vw,2rem);letter-spa
 <small>Zoom in to see slowdowns and tap report icons for details.</small>
 </section>
 <section class="panel" id="camera-panel" aria-labelledby="camera-heading">
-<div class="row between"><h2 id="camera-heading">Highway cameras</h2><a href="#routes">Back to I-95 / I-70</a></div><div class="row between"><p id="camera-area"></p><a id="camera-source" target="_blank" rel="noopener">Open camera network &nearr;</a></div>
+<div class="row between"><h2 id="camera-heading">Highway cameras</h2><a href="#routes">Back to highways</a></div><div class="row between"><p id="camera-area"></p><a id="camera-source" target="_blank" rel="noopener">Open camera network &nearr;</a></div>
 <div class="camera-picker"><div><label for="camera-list">Nearby cameras</label><select id="camera-list"></select></div><button id="next-camera" class="primary" type="button" disabled>Next camera</button></div>
 <div id="camera-details" aria-live="polite"></div>
 <div class="camera" id="viewer"><p>Choose a camera to watch here.</p></div>
@@ -485,9 +491,28 @@ byId('refresh').onclick=()=>loadIncidents();
 setInterval(()=>{if(!document.hidden && !byId('refresh').disabled)loadIncidents();},120000);
 const routeGroups = {
   95: ['FL,GA,SC','NC,VA,MD,DC','DE,PA,NJ,NY','CT,RI,MA,NH,ME'],
-  70: ['UT,CO','KS,MO','IL,IN,OH','WV,PA,MD']
+  70: ['UT,CO','KS,MO','IL,IN,OH','WV,PA,MD'],
+  81: ['TN,VA','WV,MD,PA','NY'],
+  26: ['TN','NC','SC'],
+  75: ['FL','GA,TN','KY,OH','MI']
 };
 const routeSpots = {
+  81: [
+    ['Roanoke','VA',37.339,-80.027,'ET','https://www.511virginia.org/'],
+    ['Winchester','VA',39.173,-78.150,'ET','https://www.511virginia.org/'],
+    ['Harrisburg','PA',40.309,-76.824,'ET','https://www.511pa.com/']
+  ],
+  26: [
+    ['Asheville','NC',35.543,-82.603,'ET','https://drivenc.gov/'],
+    ['Columbia','SC',34.047,-81.120,'ET','https://www.511sc.org/'],
+    ['North Charleston','SC',32.897,-80.028,'ET','https://www.511sc.org/']
+  ],
+  75: [
+    ['Atlanta','GA',33.776,-84.389,'ET','https://511ga.org/'],
+    ['Tampa area','FL',27.945,-82.325,'ET','https://fl511.com/'],
+    ['Chattanooga','TN',34.996,-85.204,'ET','https://smartway.tn.gov/'],
+    ['Detroit','MI',42.346,-83.059,'ET','https://mdotjboss.state.mi.us/MiDrive/map']
+  ],
   95: [
     ['Miami','FL',25.82,-80.21,'ET','https://fl511.com/'],
     ['Richmond','VA',37.58,-77.44,'ET','https://www.511virginia.org/'],
@@ -615,7 +640,7 @@ function updateFeaturedCamera(reports=[]) {
     button.onclick=()=>openRouteLocation(...locationOf(slowdown),slowdown.jurisdiction,slowdown.title || 'I-'+route,'',true);
     return;
   }
-  const [label,state,lat,lon,zone,network]=route===95 ? routeSpots[95][1] : routeSpots[70][0];
+  const [label,state,lat,lon,zone,network]=routeSpots[route][route===95 ? 1 : 0];
   note.textContent='I-'+route+' near '+label+' | Camera shortcut';
   button.textContent='Open nearby cameras';
   button.onclick=()=>openRouteLocation(lat,lon,state,'I-'+route+' | '+label,network,true);
@@ -751,7 +776,8 @@ byId('favorites-toggle').onclick=()=>{
 renderFavorites();
 let initialRoute=95;
 try {
-  if (localStorage.getItem('traffic-dashboard.last-route')==='70') initialRoute=70;
+  const savedRoute=Number(localStorage.getItem('traffic-dashboard.last-route'));
+  if (Object.hasOwn(routeGroups,savedRoute)) initialRoute=savedRoute;
 } catch {}
 const stateReports = {
   VA: {name:'Virginia', city:'Richmond', lat:37.58, lon:-77.44, network:'https://www.511virginia.org/'},
