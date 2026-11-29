@@ -42,6 +42,11 @@ header{padding-block:12px}header h1{font-size:clamp(1.32rem,4vw,2rem);letter-spa
 .state-picker{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;padding:7px 9px 7px 12px;border:1px solid #8b6b42;border-radius:9px;background:#31251c}
 .state-picker label{color:#ffd89e;font-weight:750}
 .state-picker select{width:100%;min-width:0;color:#fff1dc;border-color:#a68557;background:#49351f;font-weight:650}
+#airport-panel{border:1px solid #547dad;border-radius:9px;background:#182c46;min-width:0}
+#airport-panel summary{cursor:pointer;padding:12px;color:#c9e5ff;font-weight:750}
+#airport-panel summary small{display:inline;margin-left:5px;color:#bdd3eb;font-weight:500}
+.airport-content{display:grid;gap:8px;padding:0 12px 12px;grid-template-columns:minmax(0,1fr)}
+.airport-content select{background:#203b5b;border-color:#6287b2}
 </style>
 <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1.6.13/dist/hls.min.js"></script>
 </head>
@@ -56,6 +61,15 @@ header{padding-block:12px}header h1{font-size:clamp(1.32rem,4vw,2rem);letter-spa
 <button type="button" data-route="70" aria-pressed="false"><strong>I-70</strong><span>Utah to Maryland</span></button>
 </div>
 <div class="row state-picker"><label for="state-report">By state</label><select id="state-report"><option value="">Choose a state</option></select></div>
+<details id="airport-panel">
+<summary>Airports <small>Road traffic and cameras</small></summary>
+<div class="airport-content">
+<label for="airport-picker">Choose an airport</label>
+<select id="airport-picker"></select>
+<p id="airport-roads"></p>
+<div class="row"><button id="airport-camera" class="primary" type="button">Open nearby cameras</button><button id="airport-map" type="button">See road traffic</button><a href="https://nasstatus.faa.gov/" target="_blank" rel="noopener">FAA flight delays</a></div>
+</div>
+</details>
 <div class="watch-first">
 <div><h3>Watch a camera</h3><p id="featured-camera-note"></p></div>
 <div class="favorite-actions"><button type="button" class="primary" id="featured-camera"></button><button type="button" id="favorites-toggle" aria-expanded="false" aria-controls="favorites-panel">Favorites</button></div>
@@ -779,6 +793,31 @@ else {
   selectCorridor(0);
   loadIncidents();
 }
+const airports=[
+  ['DCA','Reagan National','VA',38.854,-77.046,'U.S. 1, George Washington Memorial Parkway and I-395','https://www.511virginia.org/'],
+  ['ATL','Atlanta','GA',33.660,-84.431,'I-85 and Virginia Avenue','https://511ga.org/'],
+  ['DFW','Dallas–Fort Worth','TX',32.908,-97.040,'TX-114 and International Parkway','https://drivetexas.org/'],
+  ['ORD','Chicago O’Hare','IL',41.978,-87.876,'I-190 and I-294','https://www.travelmidwest.com/'],
+  ['DEN','Denver','CO',39.831,-104.735,'Peña Boulevard and E-470','https://www.cotrip.org/'],
+  ['LAX','Los Angeles','CA',33.944,-118.370,'I-405, I-105 and Century Boulevard','https://quickmap.dot.ca.gov/']
+];
+const airportPicker=byId('airport-picker');
+airports.forEach(([code,name],index)=>{
+  const option=element('option',code+' | '+name);
+  option.value=String(index);
+  airportPicker.append(option);
+});
+function openAirport(watch) {
+  const [code,name,state,lat,lon,roads,network]=airports[airportPicker.selectedIndex];
+  openRouteLocation(lat,lon,state,code+' | '+name+' approach roads',network,watch);
+}
+function updateAirportRoads() {
+  byId('airport-roads').textContent=airports[airportPicker.selectedIndex][5];
+}
+airportPicker.onchange=updateAirportRoads;
+byId('airport-camera').onclick=()=>openAirport(true);
+byId('airport-map').onclick=()=>openAirport(false);
+updateAirportRoads();
 selectRoute(initialRoute);
 setInterval(()=>{if(!document.hidden && !byId('route-refresh').disabled)refreshRoute();},120000);
 </script>
