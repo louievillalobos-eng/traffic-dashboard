@@ -1,0 +1,54 @@
+name: Refresh FAA airport status
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/faa-status.yml]
+  workflow_dispatch:
+  schedule:
+    - cron: '3-58/5 * * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: faa-status
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and validate the FAA feed
+        run: |
+          curl --fail --silent --show-error --proto '=https' --connect-timeout 8 --max-time 20 --retry 2 'https://nasstatus.faa.gov/api/airport-status-information' -o "$RUNNER_TEMP/faa-status.xml"
+          python3 - "$RUNNER_TEMP/faa-status.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          from datetime import datetime, timedelta, timezone
+
+          root = ET.parse(sys.argv[1]).getroot()
+          if root.tag != "AIRPORT_STATUS_INFORMATION":
+              raise SystemExit("Unexpected FAA feed format")
+          updated = datetime.strptime(root.findtext("Update_Time", "").strip(), "%a %b %d %H:%M:%S %Y GMT").replace(tzinfo=timezone.utc)
+          now = datetime.now(timezone.utc)
+          if not now - timedelta(minutes=25) <= updated <= now + timedelta(minutes=2):
+              raise SystemExit("FAA feed timestamp is outside the freshness window")
+          PY
+      - name: Publish to the FAA data branch
+        run: |
+          if git ls-remote --exit-code --heads origin faa-data; then
+            git fetch origin refs/heads/faa-data
+            git switch --detach FETCH_HEAD
+          else
+            result=$?
+            if [ "$result" -ne 2 ]; then exit "$result"; fi
+            git switch --orphan faa-data
+          fi
+          cp "$RUNNER_TEMP/faa-status.xml" faa-status.xml
+          git add -- faa-status.xml
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Refresh FAA airport status'
+          git push origin HEAD:refs/heads/faa-data
