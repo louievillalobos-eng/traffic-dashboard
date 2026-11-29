@@ -39,6 +39,7 @@ header{padding-block:12px}header h1{font-size:clamp(1.32rem,4vw,2rem);letter-spa
 #favorites-list .card{min-width:0}
 #favorites-list form input{width:100%}
 #favorite-feedback:empty,#save-camera-status:empty{display:none}
+.state-picker label{color:var(--muted);font-weight:650}.state-picker select{max-width:100%;min-width:0}
 </style>
 <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1.6.13/dist/hls.min.js"></script>
 </head>
@@ -52,6 +53,7 @@ header{padding-block:12px}header h1{font-size:clamp(1.32rem,4vw,2rem);letter-spa
 <button type="button" data-route="95" aria-pressed="true"><strong>I-95</strong><span>East Coast</span></button>
 <button type="button" data-route="70" aria-pressed="false"><strong>I-70</strong><span>Utah to Maryland</span></button>
 </div>
+<div class="row state-picker"><label for="state-report">By state</label><select id="state-report"><option value="">Choose a state</option></select></div>
 <div class="watch-first">
 <div><h3>Watch a camera</h3><p id="featured-camera-note"></p></div>
 <div class="favorite-actions"><button type="button" class="primary" id="featured-camera"></button><button type="button" id="favorites-toggle" aria-expanded="false" aria-controls="favorites-panel">Favorites</button></div>
@@ -91,7 +93,7 @@ header{padding-block:12px}header h1{font-size:clamp(1.32rem,4vw,2rem);letter-spa
 </div>
 <section class="panel" id="incidents-panel" aria-labelledby="incidents-heading">
 <div class="row between"><h2 id="incidents-heading">Traffic incidents</h2><button id="refresh">Refresh</button></div>
-<p id="feed-status" role="status">Connecting to Road511.</p>
+<div class="row" id="state-network" hidden></div><p id="feed-status" role="status">Connecting to Road511.</p>
 <div class="row">
 <select id="scope" aria-label="Incident area"><option value="us">Across the U.S.</option><option value="local">Selected corridor area</option></select>
 <select id="severity" aria-label="Incident severity"><option value="major">Major &amp; critical</option><option value="all">All reports</option></select>
@@ -219,7 +221,7 @@ function renderReports() {
       const button = element('button','Map & nearby cameras');
       button.onclick = () => {
         [...byId('corridors').children].forEach(button => button.setAttribute('aria-pressed','false'));
-        const fallback = corridors.find(item => item[4] === report.jurisdiction)?.[5] || 'https://map.road511.com/';
+        const fallback = stateReports[byId('scope').value]?.network || corridors.find(item => item[4] === report.jurisdiction)?.[5] || 'https://map.road511.com/';
         area = {lat:position[0],lon:position[1],state:report.jurisdiction,network:fallback};
         active = -1;
         updateMap(area.lat,area.lon,report.road_name || report.title || 'Incident location');
@@ -237,8 +239,10 @@ async function loadIncidents(reset=false) {
   const request = new AbortController();
   incidentRequest = request;
   if (reset) { incidents=[]; lastChecked=null; renderReports(); }
-  const params = new URLSearchParams({limit:'150',bbox:byId('scope').value==='local'
-    ? bounds(area.lat,area.lon,.35) : '-179,18,-65,72'});
+  const scope=byId('scope').value;
+  const params=new URLSearchParams({limit:'150'});
+  if (stateReports[scope]) params.set('jurisdiction',scope);
+  else params.set('bbox',scope==='local' ? bounds(area.lat,area.lon,.35) : '-179,18,-65,72');
   byId('refresh').disabled = true;
   byId('feed-status').textContent = 'Checking Road511.';
   try {
@@ -248,7 +252,7 @@ async function loadIncidents(reset=false) {
     incidents = data.data.filter(report=>report && typeof report==='object' && !/elevator|escalator|rail service|train service/i.test(report.title || '')).sort((a,b)=>
       (ranks[b.severity]||0)-(ranks[a.severity]||0) || (Date.parse(b.last_updated)||0)-(Date.parse(a.last_updated)||0));
     lastChecked = Date.now();
-    byId('feed-status').textContent = incidents.length+' reports received · Checked '+time(lastChecked);
+    byId('feed-status').textContent = (incidents.length ? incidents.length+' reports received' : 'No reports returned')+' · Checked '+time(lastChecked);
     renderReports();
   } catch {
     if (request!==incidentRequest) return;
@@ -446,12 +450,11 @@ corridors.forEach(([city,road,,,state,url],index)=>{
 for (const [name,url] of [['Maryland CHART','https://chart.maryland.gov/'],['North Carolina DriveNC','https://drivenc.gov/'],['Pennsylvania 511','https://www.511pa.com/'],['New Jersey 511','https://511nj.org/'],['Arizona 511','https://www.az511.gov/'],['Nevada 511','https://www.nvroads.com/']]) {
   byId('networks').append(link(name+' ↗',url));
 }
-byId('scope').onchange=()=>loadIncidents(true);
+
 byId('severity').onchange=renderReports;
 byId('search').oninput=renderReports;
 byId('refresh').onclick=()=>loadIncidents();
-selectCorridor(0);
-loadIncidents();
+
 setInterval(()=>{if(!document.hidden && !byId('refresh').disabled)loadIncidents();},120000);
 const routeGroups = {
   95: ['FL,GA,SC','NC,VA,MD,DC','DE,PA,NJ,NY','CT,RI,MA,NH,ME'],
@@ -723,6 +726,57 @@ let initialRoute=95;
 try {
   if (localStorage.getItem('traffic-dashboard.last-route')==='70') initialRoute=70;
 } catch {}
+const stateReports = {
+  VA: {name:'Virginia', city:'Richmond', lat:37.58, lon:-77.44, network:'https://www.511virginia.org/'},
+  MD: {name:'Maryland', city:'Baltimore', lat:39.25, lon:-76.60, network:'https://chart.maryland.gov/'},
+  NC: {name:'North Carolina', city:'Fayetteville', lat:35.05, lon:-78.81, network:'https://drivenc.gov/'},
+  FL: {name:'Florida', city:'Miami', lat:25.82, lon:-80.21, network:'https://fl511.com/'}
+};
+const statePicker=byId('state-report');
+const incidentScope=byId('scope');
+for (const [code,state] of Object.entries(stateReports)) {
+  for (const picker of [statePicker,incidentScope]) {
+    const option=element('option',state.name);
+    option.value=code;
+    picker.append(option);
+  }
+}
+function selectIncidentScope(scope, jump=false) {
+  const state=stateReports[scope];
+  incidentScope.value=scope;
+  statePicker.value=state ? scope : '';
+  byId('incidents-heading').textContent=state ? state.name+' traffic report' : 'Traffic incidents';
+  const network=byId('state-network');
+  network.replaceChildren();
+  network.hidden=!state;
+  const url=new URL(location.href);
+  if (state) {
+    url.searchParams.set('state',scope);
+    network.append(link(state.name+' traffic and cameras',state.network));
+    area={lat:state.lat,lon:state.lon,state:scope,network:state.network};
+    active=-1;
+    [...byId('corridors').children].forEach(button=>button.setAttribute('aria-pressed','false'));
+    updateMap(state.lat,state.lon,'I-95 near '+state.city);
+    loadCameras();
+  } else {
+    url.searchParams.delete('state');
+  }
+  if (url.href!==location.href) history.replaceState(null,'',url);
+  loadIncidents(true);
+  if (jump) {
+    byId('incidents-heading').tabIndex=-1;
+    byId('incidents-heading').focus({preventScroll:true});
+    byId('incidents-panel').scrollIntoView();
+  }
+}
+statePicker.onchange=()=>selectIncidentScope(statePicker.value || 'us',true);
+incidentScope.onchange=()=>selectIncidentScope(incidentScope.value);
+const stateParam=new URLSearchParams(location.search).get('state')?.toUpperCase();
+if (Object.hasOwn(stateReports,stateParam)) selectIncidentScope(stateParam,true);
+else {
+  selectCorridor(0);
+  loadIncidents();
+}
 selectRoute(initialRoute);
 setInterval(()=>{if(!document.hidden && !byId('route-refresh').disabled)refreshRoute();},120000);
 </script>
