@@ -34,6 +34,11 @@ header{padding-block:12px}header h1{font-size:clamp(1.32rem,4vw,2rem);letter-spa
 .camera-picker>div{min-width:0;display:grid;gap:4px}.camera-picker select{width:100%;min-width:0;text-overflow:ellipsis}
 #next-camera{white-space:nowrap}#next-camera:disabled{cursor:default;background:#182838;color:var(--muted)}
 #camera-details:empty{display:none}#camera-details{overflow-wrap:anywhere}
+.favorite-actions{display:flex;flex-wrap:wrap;gap:8px}
+#favorites-list{display:grid;gap:8px}
+#favorites-list .card{min-width:0}
+#favorites-list form input{width:100%}
+#favorite-feedback:empty,#save-camera-status:empty{display:none}
 </style>
 <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1.6.13/dist/hls.min.js"></script>
 </head>
@@ -49,12 +54,15 @@ header{padding-block:12px}header h1{font-size:clamp(1.32rem,4vw,2rem);letter-spa
 </div>
 <div class="watch-first">
 <div><h3>Watch a camera</h3><p id="featured-camera-note"></p></div>
-<button type="button" class="primary" id="featured-camera"></button>
+<div class="favorite-actions"><button type="button" class="primary" id="featured-camera"></button><button type="button" id="favorites-toggle" aria-expanded="false" aria-controls="favorites-panel">Favorites</button></div>
+</div>
+<div class="card" id="favorites-panel" hidden>
+<h3>Favorite cameras</h3><div id="favorites-list"></div><small id="favorite-feedback" role="status"></small>
 </div>
 <div class="row between"><h2 id="route-results-heading">Worst traffic now</h2><button type="button" id="route-refresh">Refresh route</button></div>
 <p id="route-status" class="route-status" role="status">Checking I-95...</p>
 <div class="route-results" id="route-results"></div>
-<small>Road511 public reports cover a limited sample. The Waze map shows traffic conditions around each location.</small>
+<small>Road511 public reports cover a limited sample. The Waze map shows traffic conditions around each location. <a href="https://m.chart.maryland.gov/DataFeeds/GetDataFeeds" target="_blank" rel="noopener">Maryland speed and travel time data</a></small>
 <div class="route-watch">
 <h2>Good times to check</h2>
 <p id="watch-window"></p>
@@ -78,7 +86,7 @@ header{padding-block:12px}header h1{font-size:clamp(1.32rem,4vw,2rem);letter-spa
 <div id="camera-details" aria-live="polite"></div>
 <div class="camera" id="viewer"><p>Choose a camera to watch here.</p></div>
 <p id="camera-status" aria-live="polite"></p>
-<div class="row" id="camera-controls"></div>
+<div class="row"><button id="save-camera" type="button" hidden>Save this camera</button><button id="pause-picture" type="button" hidden>Pause picture</button></div><small id="save-camera-status" role="status"></small><div class="row" id="camera-controls"></div>
 </section>
 </div>
 <section class="panel" id="incidents-panel" aria-labelledby="incidents-heading">
@@ -293,6 +301,9 @@ function distance(camera) {
 }
 function stopCamera() {
   cameraSelection++;
+  byId('pause-picture').hidden=true;
+  byId('save-camera').hidden=true;
+  byId('save-camera-status').textContent='';
   byId('camera-details').replaceChildren();
   cameraActive=false;
   if (player) { player.destroy(); player=null; }
@@ -304,9 +315,11 @@ function showCamera(camera) {
   const status=byId('camera-status');
   const viewer=byId('viewer');
   const controls=byId('camera-controls');
+  const pause=byId('pause-picture');
   const showImage=()=>{
     if (player) { player.destroy(); player=null; }
     clearInterval(snapshotTimer);
+    pause.hidden=true;
     if (!camera.image) {
       viewer.replaceChildren(element('p','This camera can be checked on the provider network.'));
       status.textContent='An in-page image is unavailable.';
@@ -315,13 +328,40 @@ function showCamera(camera) {
     const image=element('img');
     image.alt=camera.name+' traffic camera';
     viewer.replaceChildren(image);
+    let paused=false;
+    let loadedAt;
+    let pending;
+    const caption=()=>{status.textContent=(paused?'Picture paused | ':'')+
+      (camera.source||'Traffic agency')+' | Image loaded at '+time(loadedAt);};
     const refresh=()=>{
+      if (paused || !viewer.contains(image)) return;
       const url=new URL(camera.image);
       url.searchParams.set('_',Date.now());
-      image.src=url.href;
+      const frame=new Image();
+      pending=frame;
+      frame.onload=()=>{
+        if (pending!==frame || paused || !viewer.contains(image)) return;
+        image.src=frame.src;
+        loadedAt=Date.now();
+        pause.hidden=false;
+        caption();
+      };
+      frame.onerror=()=>{
+        if (pending!==frame || paused || !viewer.contains(image)) return;
+        status.textContent=loadedAt ? 'Refresh failed | Last image loaded at '+time(loadedAt) :
+          'Snapshot failed to load. Use the camera network link or wait for a retry.';
+      };
+      frame.src=url.href;
     };
-    image.onload=()=>{status.textContent=(camera.source||'Traffic agency')+' · Image loaded at '+time(Date.now());};
-    image.onerror=()=>{status.textContent='Snapshot failed to load. Use the camera network link or wait for a retry.';};
+    pause.textContent='Pause picture';
+    pause.onclick=()=>{
+      paused=!paused;
+      pending=null;
+      pause.textContent=paused?'Resume picture':'Pause picture';
+      caption();
+      if (!paused) refresh();
+    };
+    status.textContent='Loading snapshot...';
     refresh();
     snapshotTimer=setInterval(()=>{if(!document.hidden) refresh();},120000);
   };
@@ -332,6 +372,7 @@ function showCamera(camera) {
     play.onclick=()=>{
       if (player) { player.destroy(); player=null; }
       clearInterval(snapshotTimer);
+      pause.hidden=true;
       const video=element('video');
       video.controls=true;
       video.playsInline=true;
@@ -378,6 +419,7 @@ byId('camera-list').onchange=async event=>{
   if (!camera) return;
   cameraActive=true;
   showCameraDetails(camera);
+  configureSaveCamera(camera);
   const selection=cameraSelection;
   if (camera.image || camera.video) { showCamera(camera); return; }
   byId('camera-status').textContent='Checking '+camera.name+'.';
@@ -574,6 +616,109 @@ function selectRoute(route) {
 }
 document.querySelectorAll('[data-route]').forEach(button=>button.onclick=()=>selectRoute(Number(button.dataset.route)));
 byId('route-refresh').onclick=refreshRoute;
+const favoritesKey='traffic-dashboard.favorite-cameras';
+let favorites=[];
+try {
+  const saved=JSON.parse(localStorage.getItem(favoritesKey) || '[]');
+  if (Array.isArray(saved)) favorites=saved.filter(item=>item?.key && item.camera?.name && item.area);
+} catch {}
+function saveFavorites(updated, feedback) {
+  try {
+    localStorage.setItem(favoritesKey,JSON.stringify(updated));
+  } catch {
+    feedback.textContent='This browser could not save your changes.';
+    return false;
+  }
+  favorites=updated;
+  renderFavorites();
+  return true;
+}
+function cameraKey(camera) { return camera.id || camera.image || camera.video; }
+function configureSaveCamera(camera) {
+  const button=byId('save-camera');
+  const feedback=byId('save-camera-status');
+  const key=cameraKey(camera);
+  if (!key) return;
+  button.hidden=false;
+  button.textContent=favorites.some(item=>item.key===key)?'Saved to favorites':'Save this camera';
+  button.onclick=()=>{
+    if (favorites.some(item=>item.key===key)) {
+      byId('favorites-panel').hidden=false;
+      byId('favorites-toggle').setAttribute('aria-expanded','true');
+      byId('favorites-toggle').focus();
+      return;
+    }
+    if (saveFavorites([...favorites,{key,camera,area:{...area},label:camera.name}],feedback)) {
+      button.textContent='Saved to favorites';
+      feedback.textContent='Saved in this browser. Open Favorites to rename it.';
+    }
+  };
+}
+function openFavorite(item) {
+  cameraRequest?.abort();
+  active=-1;
+  [...byId('corridors').children].forEach(button=>button.setAttribute('aria-pressed','false'));
+  area={...item.area};
+  updateMap(area.lat,area.lon,item.label);
+  byId('camera-source').href=area.network;
+  setCameras([item.camera]);
+  const picker=byId('camera-list');
+  picker.selectedIndex=1;
+  picker.dispatchEvent(new Event('change'));
+  if (byId('scope').value==='local') loadIncidents(true);
+  byId('camera-panel').scrollIntoView();
+}
+function renderFavorites() {
+  const list=byId('favorites-list');
+  const feedback=byId('favorite-feedback');
+  list.replaceChildren();
+  if (!favorites.length) {
+    list.append(element('p','Open a camera and tap Save this camera to add it here.'));
+    return;
+  }
+  favorites.forEach(item=>{
+    const card=element('div','','card');
+    const open=element('button',item.label,'primary');
+    open.onclick=()=>openFavorite(item);
+    const form=element('form');
+    const field=element('input');
+    field.value=item.label;
+    field.maxLength=90;
+    field.required=true;
+    field.setAttribute('aria-label','Favorite name for '+item.camera.name);
+    const rename=element('button','Rename');
+    rename.type='submit';
+    const remove=element('button','Remove');
+    remove.type='button';
+    remove.onclick=()=>{
+      if (saveFavorites(favorites.filter(favorite=>favorite.key!==item.key),feedback)) {
+        feedback.textContent='Camera removed.';
+        const camera=cameras[byId('camera-list').selectedIndex-1];
+        if (camera) configureSaveCamera(camera);
+        byId('favorites-toggle').focus();
+      }
+    };
+    form.onsubmit=event=>{
+      event.preventDefault();
+      const label=field.value.trim();
+      if (!label) return;
+      if (saveFavorites(favorites.map(favorite=>favorite.key===item.key?{...favorite,label}:favorite),feedback)) {
+        feedback.textContent='Camera renamed.';
+        byId('favorites-toggle').focus();
+      }
+    };
+    form.append(field,rename,remove);
+    card.append(open,form);
+    list.append(card);
+  });
+}
+byId('favorites-toggle').onclick=()=>{
+  const panel=byId('favorites-panel');
+  panel.hidden=!panel.hidden;
+  byId('favorites-toggle').setAttribute('aria-expanded',!panel.hidden);
+  if (!panel.hidden) byId('favorite-feedback').textContent='';
+};
+renderFavorites();
 let initialRoute=95;
 try {
   if (localStorage.getItem('traffic-dashboard.last-route')==='70') initialRoute=70;
