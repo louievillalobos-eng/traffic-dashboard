@@ -865,19 +865,24 @@ function faaImpact(xml,code) {
   let priority=0;
   let minutes=0;
   let hasDelay=false;
+  let restrictedClosure=false;
   for (const airport of xml.querySelectorAll('ARPT')) {
     if (airport.textContent.trim()!==code) continue;
     const group=airport.closest('Delay_type');
     const kind=group?.querySelector('Name')?.textContent || '';
-    if (/airport closures/i.test(kind)) priority=3;
-    else if (/ground stop/i.test(kind)) priority=Math.max(priority,2);
+    if (/airport closures/i.test(kind)) {
+      const reason=airport.parentElement.querySelector('Reason')?.textContent || '';
+      if (/\b(?:CLSD|CLOSED)\s+(?:TO|EXC(?:EPT)?)\b/i.test(reason)) restrictedClosure=true;
+      else priority=3;
+    } else if (/ground stop/i.test(kind)) priority=Math.max(priority,2);
     else if (/delay/i.test(kind)) {
       hasDelay=true;
       const event=airport.parentElement;
-      for (const field of event.querySelectorAll('Avg, Max, Min')) {
-        const match=field.textContent.trim().match(/^(?:(\d+)\s*hours?\s*)?(?:(\d+)\s*(?:minutes?|mins?))?$/i);
-        if (match) minutes=Math.max(minutes,Number(match[1]||0)*60+Number(match[2]||0));
-      }
+      const duration=event.querySelector('Avg, Min') || event.querySelector('Max');
+      const value=duration?.textContent.trim() || '';
+      const hours=value.match(/\b(\d+)\s*hours?\b/i);
+      const mins=value.match(/\b(\d+)\s*(?:minutes?|mins?)\b/i);
+      minutes=Math.max(minutes,Number(hours?.[1] || 0)*60+Number(mins?.[1] || 0));
     }
   }
   if (priority===3) return ['Airport closed','major'];
@@ -886,38 +891,58 @@ function faaImpact(xml,code) {
   if (minutes>=30) return ['Delays · 30–44 min','delay'];
   if (minutes>=15) return ['Delays · 15–29 min','delay'];
   if (hasDelay) return ['Delays','delay'];
+  if (restrictedClosure) return ['Status unavailable','',true];
   return ['No FAA advisory','clear'];
 }
+const faaFeed='https://raw.githubusercontent.com/louievillalobos-eng/traffic-dashboard/faa-data/faa-status.xml';
+const faaMaxAge=25*60*1000;
 let faaBusy=false;
+let faaExpires=0;
+let faaExpiryTimer;
 let faaChecked=0;
+function showFAAUnavailable() {
+  clearTimeout(faaExpiryTimer);
+  faaExpires=0;
+  for (const badge of airportBadges.values()) {
+    badge.textContent='Status unavailable';
+    delete badge.dataset.level;
+  }
+  byId('airport-status').textContent='Check FAA advisories for flight impacts.';
+}
 async function refreshAirportStatus() {
   if (faaBusy) return;
   faaBusy=true;
   const status=byId('airport-status');
   try {
-    const response=await fetch('https://nasstatus.faa.gov/api/airport-status-information',{signal:AbortSignal.timeout(10000)});
+    const response=await fetch(faaFeed,{cache:'no-cache',signal:AbortSignal.timeout(10000)});
     if (!response.ok) throw Error('FAA feed unavailable');
     const xml=new DOMParser().parseFromString(await response.text(),'application/xml');
     if (xml.documentElement.nodeName!=='AIRPORT_STATUS_INFORMATION' || xml.querySelector('parsererror')) throw Error('Invalid FAA feed');
+    const updated=Date.parse(xml.querySelector('Update_Time')?.textContent.trim());
+    const age=Date.now()-updated;
+    if (!Number.isFinite(updated) || age>=faaMaxAge || age<-120000) throw Error('Stale FAA feed');
+    const restricted=[];
     for (const [code,badge] of airportBadges) {
-      const [label,level]=faaImpact(xml,code);
+      const [label,level,limited]=faaImpact(xml,code);
       badge.textContent=label;
-      badge.dataset.level=level;
+      if (level) badge.dataset.level=level;
+      else delete badge.dataset.level;
+      if (limited) restricted.push(code);
     }
     faaChecked=Date.now();
-    status.textContent='FAA checked '+time(faaChecked);
+    faaExpires=updated+faaMaxAge;
+    clearTimeout(faaExpiryTimer);
+    faaExpiryTimer=setTimeout(showFAAUnavailable,faaExpires-faaChecked);
+    status.textContent='FAA feed updated '+time(updated)+(restricted.length
+      ? '. See FAA advisories for limited closure details at '+restricted.join(', ')+'.' : '.');
   } catch {
-    for (const badge of airportBadges.values()) {
-      badge.textContent='Status unavailable';
-      delete badge.dataset.level;
-    }
-    status.textContent='Check FAA advisories for flight impacts.';
+    showFAAUnavailable();
   } finally { faaBusy=false; }
 }
 airportPanel.ontoggle=()=>{
   if (!airportPanel.open) {
     for (const row of byId('airport-list').children) row.open=false;
-  } else if (Date.now()-faaChecked>=120000) refreshAirportStatus();
+  } else if (Date.now()>=faaExpires || Date.now()-faaChecked>=120000) refreshAirportStatus();
 };
 setInterval(()=>{if (airportPanel.open && !document.hidden) refreshAirportStatus();},120000);
 selectRoute(initialRoute);
@@ -925,4 +950,3 @@ setInterval(()=>{if(!document.hidden && !byId('route-refresh').disabled)refreshR
 </script>
 </body>
 </html>
-
