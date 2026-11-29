@@ -98,6 +98,11 @@ header{padding-block:12px}header h1{font-size:clamp(1.32rem,4vw,2rem);letter-spa
 <p id="route-status" class="route-status" role="status">Checking I-95...</p>
 <div class="route-results" id="route-results"></div>
 <small>Road511 public reports cover a limited sample. The Waze map shows traffic conditions around each location. <a href="https://m.chart.maryland.gov/DataFeeds/GetDataFeeds" target="_blank" rel="noopener">Maryland speed and travel time data</a></small>
+<section class="panel" id="map-panel" aria-labelledby="map-heading">
+<div class="row between"><h2 id="map-heading">Live traffic map</h2><a id="external-map" target="_blank" rel="noopener">Open Waze &nearr;</a></div>
+<p id="map-location"></p><iframe class="map" id="map" title="Waze live traffic map" allowfullscreen></iframe>
+<small>Zoom in to see slowdowns and tap report icons for details.</small>
+</section>
 <div class="route-watch">
 <h2>Good times to check</h2>
 <p id="watch-window"></p>
@@ -110,11 +115,6 @@ header{padding-block:12px}header h1{font-size:clamp(1.32rem,4vw,2rem);letter-spa
 <div class="row" id="corridors"></div>
 </section>
 <div class="stack">
-<section class="panel" id="map-panel" aria-labelledby="map-heading">
-<div class="row between"><h2 id="map-heading">Live traffic map</h2><a id="external-map" target="_blank" rel="noopener">Open Waze &nearr;</a></div>
-<p id="map-location"></p><iframe class="map" id="map" title="Waze live traffic map" allowfullscreen></iframe>
-<small>Zoom in to see slowdowns and tap report icons for details.</small>
-</section>
 <section class="panel" id="camera-panel" aria-labelledby="camera-heading">
 <div class="row between"><h2 id="camera-heading">Highway cameras</h2><a href="#routes">Back to highways</a></div><div class="row between"><p id="camera-area"></p><a id="camera-source" target="_blank" rel="noopener">Open camera network &nearr;</a></div>
 <div class="camera-picker"><div><label for="camera-list">Nearby cameras</label><select id="camera-list"></select></div><button id="next-camera" class="primary" type="button" disabled>Next camera</button></div>
@@ -202,8 +202,10 @@ async function readJson(url, controller) {
 function bounds(lat,lon,radius) {
   return [lon-radius,lat-radius,lon+radius,lat+radius].join(',');
 }
-function updateMap(lat,lon,label) {
-  const query = new URLSearchParams({zoom:'12',lat,lon});
+const corridorMapZoom = 12;
+const incidentMapZoom = 15;
+function updateMap(lat,lon,label,zoom=corridorMapZoom) {
+  const query = new URLSearchParams({zoom,lat,lon});
   byId('map').src = 'https://embed.waze.com/iframe?' + query;
   byId('external-map').href = 'https://www.waze.com/live-map?' + query;
   byId('map-location').textContent = label;
@@ -257,7 +259,7 @@ function renderReports() {
         const fallback = stateReports[byId('scope').value]?.network || corridors.find(item => item[4] === report.jurisdiction)?.[5] || 'https://map.road511.com/';
         area = {lat:position[0],lon:position[1],state:report.jurisdiction,network:fallback};
         active = -1;
-        updateMap(area.lat,area.lon,report.road_name || report.title || 'Incident location');
+        updateMap(area.lat,area.lon,report.road_name || report.title || 'Incident location',incidentMapZoom);
         loadCameras();
         if (byId('scope').value === 'local') loadIncidents(true);
         byId('map-panel').scrollIntoView();
@@ -551,14 +553,14 @@ function matchesRoute(report, number) {
   return [report.road_name,...(Array.isArray(report.affected_roads)?report.affected_roads:[]),report.title]
     .some(value=>pattern.test(value || ''));
 }
-function openRouteLocation(lat,lon,state,label,network,watch) {
+function openRouteLocation(lat,lon,state,label,network,watch,{zoom=corridorMapZoom,scroll=true}={}) {
   area = {lat,lon,state,network:network || corridors.find(item=>item[4]===state)?.[5] || 'https://map.road511.com/'};
   active = -1;
   [...byId('corridors').children].forEach(button=>button.setAttribute('aria-pressed','false'));
-  updateMap(lat,lon,label);
+  updateMap(lat,lon,label,zoom);
   loadCameras(watch);
   if (byId('scope').value==='local') loadIncidents(true);
-  byId(watch?'camera-panel':'map-panel').scrollIntoView();
+  if (scroll) byId(watch?'camera-panel':'map-panel').scrollIntoView();
 }
 function renderRouteReports(reports) {
   updateFeaturedCamera(reports);
@@ -583,7 +585,7 @@ function renderRouteReports(reports) {
       const actions=element('div','','row actions');
       const watch=element('button','Find nearby cameras','primary');
       const mapButton=element('button','See traffic map');
-      const open=watchMode=>openRouteLocation(...location,report.jurisdiction,report.title || 'I-'+selectedRoute,'',watchMode);
+      const open=watchMode=>openRouteLocation(...location,report.jurisdiction,report.title || 'I-'+selectedRoute,'',watchMode,{zoom:incidentMapZoom});
       watch.onclick=()=>open(true);
       mapButton.onclick=()=>open(false);
       actions.append(watch,mapButton);
@@ -637,7 +639,7 @@ function updateFeaturedCamera(reports=[]) {
     const delay=reportedDelay(slowdown);
     note.textContent=(delay ? delay+' min reported delay | ' : 'Reported slowdown | ')+(slowdown.title || 'I-'+route);
     button.textContent='Find a camera';
-    button.onclick=()=>openRouteLocation(...locationOf(slowdown),slowdown.jurisdiction,slowdown.title || 'I-'+route,'',true);
+    button.onclick=()=>openRouteLocation(...locationOf(slowdown),slowdown.jurisdiction,slowdown.title || 'I-'+route,'',true,{zoom:incidentMapZoom});
     return;
   }
   const [label,state,lat,lon,zone,network]=routeSpots[route][route===95 ? 1 : 0];
@@ -645,11 +647,15 @@ function updateFeaturedCamera(reports=[]) {
   button.textContent='Open nearby cameras';
   button.onclick=()=>openRouteLocation(lat,lon,state,'I-'+route+' | '+label,network,true);
 }
-function selectRoute(route) {
+function selectRoute(route,centerMap=true) {
   selectedRoute=route;
   try { localStorage.setItem('traffic-dashboard.last-route',String(route)); } catch {}
   updateFeaturedCamera();
   document.querySelectorAll('[data-route]').forEach(button=>button.setAttribute('aria-pressed',Number(button.dataset.route)===route));
+  if (centerMap) {
+    const [label,state,lat,lon,,network]=routeSpots[route][route===95 ? 1 : 0];
+    openRouteLocation(lat,lon,state,'I-'+route+' | '+label,network,false,{scroll:false});
+  }
   const shortcuts=byId('route-spots');
   shortcuts.replaceChildren();
   for (const [label,state,lat,lon,zone,network] of routeSpots[route]) {
@@ -945,7 +951,7 @@ airportPanel.ontoggle=()=>{
   } else if (Date.now()>=faaExpires || Date.now()-faaChecked>=120000) refreshAirportStatus();
 };
 setInterval(()=>{if (airportPanel.open && !document.hidden) refreshAirportStatus();},120000);
-selectRoute(initialRoute);
+selectRoute(initialRoute,!Object.hasOwn(stateReports,stateParam));
 setInterval(()=>{if(!document.hidden && !byId('route-refresh').disabled)refreshRoute();},120000);
 </script>
 </body>
