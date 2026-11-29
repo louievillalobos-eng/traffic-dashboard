@@ -87,6 +87,12 @@ header{padding-block:12px}header h1{font-size:clamp(1.32rem,4vw,2rem);letter-spa
 <a href="https://nasstatus.faa.gov/" target="_blank" rel="noopener">View FAA advisories</a>
 </div>
 </details>
+<section class="card" aria-labelledby="worth-watching-heading">
+<h2 id="worth-watching-heading">Worth watching now</h2>
+<div id="worth-watching-report" hidden><h3 id="worth-watching-title"></h3><p id="worth-watching-context"></p></div>
+<small id="worth-watching-status" role="status">Checking traffic reports…</small>
+<div class="row" id="worth-watching-actions" hidden><button type="button" id="worth-watching-map">See map</button><button type="button" class="primary" id="worth-watching-camera">Watch camera</button></div>
+</section>
 <div class="watch-first">
 <div><h3>Watch a camera</h3><p id="featured-camera-note"></p></div>
 <div class="favorite-actions"><button type="button" class="primary" id="featured-camera"></button><button type="button" id="favorites-toggle" aria-expanded="false" aria-controls="favorites-panel">Favorites</button></div>
@@ -273,7 +279,7 @@ async function loadIncidents(reset=false) {
   incidentRequest?.abort();
   const request = new AbortController();
   incidentRequest = request;
-  if (reset) { incidents=[]; lastChecked=null; renderReports(); }
+  if (reset) { incidents=[]; lastChecked=null; renderReports(); clearWorthWatching('Checking traffic reports…'); }
   const scope=byId('scope').value;
   const params=new URLSearchParams({limit:'150'});
   if (stateReports[scope]) params.set('jurisdiction',scope);
@@ -289,8 +295,10 @@ async function loadIncidents(reset=false) {
     lastChecked = Date.now();
     byId('feed-status').textContent = (incidents.length ? incidents.length+' reports received' : 'No reports returned')+' · Checked '+time(lastChecked);
     renderReports();
+    void updateWorthWatching(incidents,request);
   } catch {
     if (request!==incidentRequest) return;
+    clearWorthWatching('Traffic reports are unavailable right now.');
     byId('feed-status').textContent = lastChecked ? 'Refresh failed. Showing results checked '+time(lastChecked)+'.' :
       'Incident feed unavailable. The Waze map and camera networks are still available.';
   } finally { if (request===incidentRequest) byId('refresh').disabled=false; }
@@ -307,6 +315,12 @@ function setCameras(list) {
   picker.disabled=!list.length;
   byId('next-camera').disabled=list.length<2;
 }
+async function nearbyCameraEntries(lat,lon,request) {
+  const params = new URLSearchParams({type:'cameras',bbox:bounds(lat,lon,.18),limit:'24'});
+  const data=await readJson(api+'/features?'+params,request);
+  if (!Array.isArray(data.data)) throw Error('Unexpected camera format');
+  return data.data.filter(camera=>camera.id && camera.name && camera.feature_type==='cameras' && camera.is_active!==false);
+}
 async function loadCameras(autoSelect=false) {
   cameraRequest?.abort();
   const request = new AbortController();
@@ -315,14 +329,10 @@ async function loadCameras(autoSelect=false) {
   byId('camera-source').href = area.network;
   setCameras(active===7 ? laCameras : []);
   byId('camera-status').textContent = 'Checking nearby cameras.';
-  const params = new URLSearchParams({type:'cameras',bbox:bounds(area.lat,area.lon,.18),limit:'24'});
   try {
-    const data=await readJson(api+'/features?'+params,request);
+    const nearby = await nearbyCameraEntries(area.lat,area.lon,request);
     if (request!==cameraRequest) return;
-    if (!Array.isArray(data.data)) throw Error('Unexpected camera format');
-    const nearby = data.data
-      .filter(camera=>camera.id && camera.name && camera.feature_type==='cameras' && camera.is_active!==false)
-      .sort((a,b)=>distance(a)-distance(b));
+    nearby.sort((a,b)=>distance(a)-distance(b));
     if (!cameraActive) setCameras([...(active===7?laCameras:[]),...nearby.slice(0,16)]);
     if (!cameraActive) byId('camera-status').textContent = cameras.length ? 'Select a camera to check available viewing options.' : 'Try the camera network for this area.';
     if (autoSelect && cameras.length && !cameraActive) {
@@ -552,6 +562,58 @@ function matchesRoute(report, number) {
   const pattern = new RegExp('(?:^|[^a-z0-9])(?:i(?:nterstate)?[ -]?)'+number+'(?![a-z0-9-])','i');
   return [report.road_name,...(Array.isArray(report.affected_roads)?report.affected_roads:[]),report.title]
     .some(value=>pattern.test(value || ''));
+}
+function clearWorthWatching(message) {
+  byId('worth-watching-report').hidden=true;
+  byId('worth-watching-actions').hidden=true;
+  byId('worth-watching-status').textContent=message;
+}
+function worthWatchingCandidate(report,now) {
+  const position=locationOf(report);
+  const updated=Date.parse(report.last_updated);
+  const starts=Date.parse(report.start_time);
+  const ends=Date.parse(report.estimated_end_time || report.end_time);
+  const hours=(now-updated)/3600000;
+  const scope=String(report.jurisdiction || '').toUpperCase();
+  if (!position || !Number.isFinite(hours) || hours < -0.25 || starts>now || ends<=now ||
+      hours>(ends>now ? 72 : 12) || /^(?:BC|AB|MB|NB|NL|NS|NT|NU|ON|PE|QC|SK|YT)$/.test(scope)) return null;
+  const delay=reportedDelay(report);
+  const fullClosure=/^(?:closure|full_closure)$/i.test(report.sub_type || report.type || '') ||
+    /\b(?:all lanes closed|full closure|total closure)\b/i.test([report.title,report.lanes_affected].join(' '));
+  const congestion=report.type==='congestion' || /\b(?:slow traffic|slowdown|traffic jam|backed up|backup)\b/i.test(report.title || '');
+  if (!fullClosure && !delay && !congestion && (ranks[report.severity]||0)<3) return null;
+  const impact=fullClosure ? 5 : delay>=30 ? 4 : report.severity==='critical' ? 3 : delay || congestion ? 2 : 1;
+  return {report,position,updated,impact:impact*3+Math.max(0,4-hours),delay,fullClosure,congestion};
+}
+async function updateWorthWatching(reports,request) {
+  const now=Date.now();
+  const candidates=reports.map(report=>worthWatchingCandidate(report,now)).filter(Boolean)
+    .sort((a,b)=>b.impact-a.impact || b.updated-a.updated).slice(0,3);
+  if (!candidates.length) {
+    clearWorthWatching('No recent major closures or slowdowns in this feed.');
+    return;
+  }
+  const picks=await Promise.all(candidates.map(async candidate=>{
+    const nearby=await nearbyCameraEntries(...candidate.position,request).catch(()=>[]);
+    return {...candidate,hasCamera:nearby.length>0};
+  }));
+  if (request!==incidentRequest) return;
+  picks.sort((a,b)=>(b.impact+4*Number(b.hasCamera))-(a.impact+4*Number(a.hasCamera)) || b.updated-a.updated);
+  const {report,position,updated,delay,fullClosure,congestion,hasCamera}=picks[0];
+  const title=report.title || report.road_name || 'Traffic report';
+  const impact=fullClosure ? 'Full closure reported' : delay ? delay+' min reported delay' :
+    congestion ? 'Slow traffic reported' : 'Major incident reported';
+  byId('worth-watching-title').textContent=title;
+  byId('worth-watching-context').textContent=[impact,fullClosure && delay ? delay+' min reported delay' : '',
+    report.road_name && report.road_name!==title ? report.road_name : '',report.jurisdiction].filter(Boolean).join(' · ');
+  byId('worth-watching-status').textContent='Reported '+time(updated)+(hasCamera?' · Nearby cameras listed':'');
+  const open=watch=>openRouteLocation(...position,report.jurisdiction,title,'',watch,{zoom:incidentMapZoom});
+  byId('worth-watching-map').onclick=()=>open(false);
+  const camera=byId('worth-watching-camera');
+  camera.textContent=hasCamera ? 'Watch camera' : 'Find nearby cameras';
+  camera.onclick=()=>open(true);
+  byId('worth-watching-report').hidden=false;
+  byId('worth-watching-actions').hidden=false;
 }
 function openRouteLocation(lat,lon,state,label,network,watch,{zoom=corridorMapZoom,scroll=true}={}) {
   area = {lat,lon,state,network:network || corridors.find(item=>item[4]===state)?.[5] || 'https://map.road511.com/'};
