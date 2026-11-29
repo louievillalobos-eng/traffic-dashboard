@@ -39,7 +39,9 @@ header{padding-block:12px}header h1{font-size:clamp(1.32rem,4vw,2rem);letter-spa
 #favorites-list .card{min-width:0}
 #favorites-list form input{width:100%}
 #favorite-feedback:empty,#save-camera-status:empty{display:none}
-.state-picker label{color:var(--muted);font-weight:650}.state-picker select{max-width:100%;min-width:0}
+.state-picker{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;padding:7px 9px 7px 12px;border:1px solid #8b6b42;border-radius:9px;background:#31251c}
+.state-picker label{color:#ffd89e;font-weight:750}
+.state-picker select{width:100%;min-width:0;color:#fff1dc;border-color:#a68557;background:#49351f;font-weight:650}
 </style>
 <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1.6.13/dist/hls.min.js"></script>
 </head>
