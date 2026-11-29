@@ -17,6 +17,7 @@
 .route-status{overflow-wrap:anywhere}
 #routes{scroll-margin-top:12px}
 @media(max-width:550px){.route-results .actions>*{flex:1}.route-results button{padding-inline:8px}}
+.panel,.stack,.route-results{grid-template-columns:minmax(0,1fr)} .camera img,.camera video{min-width:0} @media(max-width:850px){main{grid-template-columns:minmax(0,1fr)}}
 </style>
 <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1.6.13/dist/hls.min.js"></script>
 </head>
@@ -174,7 +175,7 @@ function renderReports() {
     const label = [report.severity, report.sub_type || report.type, report.jurisdiction].filter(Boolean).join(' · ').replaceAll('_',' ');
     card.append(element('div',label,'severity '+(report.severity==='critical'?'critical':'')),
       element('h3',report.title || report.road_name || 'Traffic report'));
-    if (report.description && report.description !== report.title) card.append(element('p',report.description));
+    if (report.description && report.description !== report.title && !report.description.startsWith('Full event details available via')) card.append(element('p',report.description));
     const facts = [
       report.road_name || report.affected_roads?.join(', '), report.direction,
       report.lanes_affected && 'Lanes: '+report.lanes_affected,
@@ -435,7 +436,7 @@ function renderRouteReports(reports) {
     const context=[report.jurisdiction,report.direction,report.lanes_affected,
       time(report.last_updated) && 'Updated '+time(report.last_updated)].filter(Boolean);
     if (context.length) card.append(element('small',context.join(' | ')));
-    if (report.description && report.description!==report.title) card.append(element('p',report.description));
+    if (report.description && report.description!==report.title && !report.description.startsWith('Full event details available via')) card.append(element('p',report.description));
     const location=locationOf(report);
     if (location) {
       const actions=element('div','','row actions');
